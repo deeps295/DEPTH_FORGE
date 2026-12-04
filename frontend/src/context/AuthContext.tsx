@@ -1,4 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import axios from "axios";
+import { loginRateLimitGate } from "../lib/api";
 import { isSupabaseConfigured, supabase } from "../lib/supabase";
 import type { UserProfile } from "../types";
 
@@ -144,24 +146,57 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = useCallback(async (email: string, password: string) => {
     const cleanEmail = email.trim().toLowerCase();
+
+    // Enforce server-side login rate limit if backend is reachable
+    try {
+      await loginRateLimitGate(cleanEmail, "check");
+    } catch (gateErr) {
+      if (axios.isAxiosError(gateErr) && gateErr.response?.status === 429) {
+        const msg =
+          (gateErr.response.data as { message?: string })?.message ||
+          "Too many failed login attempts. Please try again later.";
+        throw new Error(msg);
+      }
+    }
+
+    const recordFailure = async () => {
+      try {
+        await loginRateLimitGate(cleanEmail, "failure");
+      } catch (failErr) {
+        if (axios.isAxiosError(failErr) && failErr.response?.status === 429) {
+          const msg =
+            (failErr.response.data as { message?: string })?.message ||
+            "Too many failed login attempts. Please try again later.";
+          throw new Error(msg);
+        }
+      }
+    };
+
     if (isSupabaseConfigured && supabase) {
       const { error } = await supabase.auth.signInWithPassword({
         email: cleanEmail,
         password,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        await recordFailure();
+        throw new Error(error.message);
+      }
+      await loginRateLimitGate(cleanEmail, "reset").catch(() => {});
       return;
     }
 
     const accounts = loadLocalAccounts();
     const match = accounts.find((a) => a.email === cleanEmail);
     if (!match) {
-      throw new Error("No account found for that email address.");
+      await recordFailure();
+      throw new Error("Invalid email or password.");
     }
     const candidateHash = await deriveSaltedHash(password, match.salt);
     if (candidateHash !== match.passwordHash) {
-      throw new Error("Incorrect password. Please try again.");
+      await recordFailure();
+      throw new Error("Invalid email or password.");
     }
+    await loginRateLimitGate(cleanEmail, "reset").catch(() => {});
     localStorage.setItem(LOCAL_SESSION_KEY, match.id);
     setUser({
       id: match.id,

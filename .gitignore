@@ -9,19 +9,23 @@ __pycache__/
 
 # Environment & secrets
 .env
-.env.local
-frontend/.env
-frontend/.env.local
-backend/.env
+.env.*
+!.env.example
+!frontend/.env.example
+!backend/.env.example
+*.pem
+*.key
 
 # Build outputs
 frontend/dist/
 frontend/build/
 *.tsbuildinfo
 
-# Generated runtime artifacts (keep structure, ignore user outputs)
+# Generated runtime artifacts (keep structure, ignore user outputs & backups)
 backend/storage/uploads/*
 backend/storage/models/*
+backend/storage/backups/*
+backend/storage/workspace/*.json
 backend/storage_test/
 !backend/storage/uploads/.gitkeep
 !backend/storage/models/.gitkeep

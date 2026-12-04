@@ -11,17 +11,31 @@ class Settings(BaseSettings):
     depthforge_port: int = 8000
     depthforge_cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     depthforge_storage_dir: str = "./storage"
-    depthforge_engine: str = "auto"  # auto | triposr | neural_depth | geometric_depth
+    depthforge_engine: str = "auto"  # auto | triposr | depth_mesh
     triposr_model_id: str = "stabilityai/TripoSR"
     max_upload_mb: int = 15
+
+    # Security & hardening settings (supply via environment variables in production)
+    depthforge_signing_secret: str = ""
+    depthforge_admin_api_key: str = ""
+    depthforge_force_https: bool = False
+    depthforge_login_rate_limit: int = 5
+    depthforge_login_window_seconds: int = 300
 
     supabase_url: str = ""
     supabase_service_role_key: str = ""
     supabase_anon_key: str = ""
 
     @property
+    def is_production(self) -> bool:
+        return self.depthforge_env.lower().strip() == "production"
+
+    @property
     def cors_origins_list(self) -> List[str]:
-        return [origin.strip() for origin in self.depthforge_cors_origins.split(",") if origin.strip()]
+        origins = [origin.strip() for origin in self.depthforge_cors_origins.split(",") if origin.strip()]
+        if self.is_production:
+            return [o for o in origins if o != "*"]
+        return origins
 
     @property
     def storage_path(self) -> Path:
@@ -32,6 +46,7 @@ class Settings(BaseSettings):
         (base / "uploads").mkdir(parents=True, exist_ok=True)
         (base / "models").mkdir(parents=True, exist_ok=True)
         (base / "workspace").mkdir(parents=True, exist_ok=True)
+        (base / "backups").mkdir(parents=True, exist_ok=True)
         return base
 
 

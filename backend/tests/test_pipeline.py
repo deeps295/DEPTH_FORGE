@@ -213,7 +213,12 @@ def test_project_crud_and_history():
     asyncio.run(_request("DELETE", f"/api/projects/{dup_id}", params={"user_id": "owner-1"}))
 
     patch_res = asyncio.run(
-        _request("PATCH", f"/api/projects/{proj_id}", json={"title": "Updated Prototype"})
+        _request(
+            "PATCH",
+            f"/api/projects/{proj_id}",
+            json={"title": "Updated Prototype"},
+            params={"user_id": "owner-1"},
+        )
     )
     assert patch_res.status_code == 200
     assert patch_res.json()["data"]["title"] == "Updated Prototype"
@@ -382,6 +387,22 @@ def test_async_background_worker_and_cleanup():
 
     assert final_status == "completed"
 
-    clean_res = asyncio.run(_request("POST", "/api/maintenance/cleanup", params={"max_age_hours": 0}))
-    assert clean_res.status_code == 200
-    assert clean_res.json()["success"] is True
+    prev_admin = app_settings_admin_key = os.environ.get("DEPTHFORGE_ADMIN_API_KEY", "")
+    from app.config import settings as cfg
+
+    orig_key = cfg.depthforge_admin_api_key
+    cfg.depthforge_admin_api_key = "pipeline-test-admin-key"
+    try:
+        clean_res = asyncio.run(
+            _request(
+                "POST",
+                "/api/maintenance/cleanup",
+                params={"max_age_hours": 0},
+                headers={"X-Admin-Key": "pipeline-test-admin-key"},
+            )
+        )
+        assert clean_res.status_code == 200
+        assert clean_res.json()["success"] is True
+    finally:
+        cfg.depthforge_admin_api_key = orig_key
+        _ = prev_admin

@@ -1,12 +1,13 @@
-"""Server-side Supabase JWT validation and user identity extraction."""
+"""Server-side Supabase JWT validation, user isolation, and admin route protection."""
 
 from __future__ import annotations
 
+import hmac
 import logging
 from typing import Optional
 
 import httpx
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Query
 
 from app.config import settings
 
@@ -16,21 +17,22 @@ logger = logging.getLogger(__name__)
 async def resolve_authenticated_user_id(
     authorization: Optional[str] = Header(default=None),
     x_depthforge_user_id: Optional[str] = Header(default=None),
+    user_id: Optional[str] = Query(default=None),
 ) -> Optional[str]:
     """
-    Validate Supabase JWT server-side when SUPABASE_URL is configured.
-    In local preview mode (when SUPABASE_URL is unset), accepts X-DepthForge-User-Id if provided.
-    Never exposes or relies on service-role keys in frontend code.
+    Validate Supabase JWT server-side when SUPABASE_URL + SUPABASE_ANON_KEY are configured.
+    In production or when Supabase is enabled, unsigned headers/query user_ids are ignored.
     """
     supabase_url = settings.supabase_url.strip().rstrip("/")
     supabase_anon = settings.supabase_anon_key.strip()
+    supabase_active = bool(supabase_url and supabase_anon)
 
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization.split(" ", 1)[1].strip()
         if not token:
             raise HTTPException(status_code=401, detail="Empty bearer token.")
 
-        if supabase_url and supabase_anon:
+        if supabase_active:
             try:
                 async with httpx.AsyncClient(timeout=8.0) as client:
                     res = await client.get(
@@ -41,22 +43,42 @@ async def resolve_authenticated_user_id(
                         },
                     )
                 if res.status_code != 200:
-                    raise HTTPException(status_code=401, detail="Invalid or expired Supabase JWT.")
+                    raise HTTPException(status_code=401, detail="Invalid or expired authentication token.")
                 payload = res.json()
                 uid = payload.get("id")
                 if not uid:
-                    raise HTTPException(status_code=401, detail="JWT missing user id claim.")
+                    raise HTTPException(status_code=401, detail="Authentication token missing user claim.")
                 return str(uid)
             except HTTPException:
                 raise
             except Exception as exc:
                 logger.warning("Supabase JWT verification failed: %s", exc)
-                raise HTTPException(status_code=503, detail="Unable to verify authentication token.") from exc
+                raise HTTPException(status_code=503, detail="Authentication verification unavailable.") from exc
 
-    if supabase_url and supabase_anon and not x_depthforge_user_id:
-        # When Supabase is strictly configured on backend, require bearer auth for protected mutations
+    if supabase_active or settings.is_production:
         return None
 
-    if x_depthforge_user_id:
-        return x_depthforge_user_id.strip()
-    return None
+    # Local preview mode only (non-production & Supabase unconfigured)
+    candidate = x_depthforge_user_id or user_id
+    return candidate.strip() if candidate and candidate.strip() else None
+
+
+def require_user_id(resolved_user_id: Optional[str]) -> str:
+    """Enforce that a user identity is present before reading or mutating private data."""
+    if not resolved_user_id:
+        raise HTTPException(status_code=401, detail="Authentication required to access this resource.")
+    return resolved_user_id
+
+
+def require_admin_access(
+    x_admin_key: Optional[str] = Header(default=None),
+) -> None:
+    """Protect administrative maintenance and backup routes."""
+    expected_key = settings.depthforge_admin_api_key.strip()
+    if not expected_key:
+        raise HTTPException(
+            status_code=403,
+            detail="Administrative API key is not configured on this server.",
+        )
+    if not x_admin_key or not hmac.compare_digest(x_admin_key.strip(), expected_key):
+        raise HTTPException(status_code=403, detail="Invalid administrative credentials.")

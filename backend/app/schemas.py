@@ -1,7 +1,18 @@
+import re
 from typing import Any, Dict, Generic, List, Optional, TypeVar
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 T = TypeVar("T")
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_SCRIPT_RE = re.compile(r"<\s*/?\s*script", re.IGNORECASE)
+
+
+def _validate_safe_text(value: str) -> str:
+    cleaned = value.replace("\x00", "").strip()
+    if _SCRIPT_RE.search(cleaned):
+        raise ValueError("Unsafe script tags are not permitted.")
+    return cleaned
 
 
 class ApiResponse(BaseModel, Generic[T]):
@@ -75,6 +86,7 @@ class MeshStats(BaseModel):
 
 class GenerationResponse(BaseModel):
     job_id: str
+    user_id: Optional[str] = None
     title: str
     status: str
     progress_stage: str = "completed"
@@ -127,12 +139,17 @@ class ProjectRecord(BaseModel):
 
 
 class ProjectCreateRequest(BaseModel):
-    job_id: str
+    job_id: str = Field(..., min_length=4, max_length=64)
     title: str = Field(..., min_length=1, max_length=120)
     description: str = Field(default="", max_length=1000)
     category: str = Field(default="Product Prototype", max_length=60)
     is_public: bool = False
     user_id: Optional[str] = None
+
+    @field_validator("title", "description", "category")
+    @classmethod
+    def sanitize_strings(cls, v: str) -> str:
+        return _validate_safe_text(v)
 
 
 class ProjectUpdateRequest(BaseModel):
@@ -140,6 +157,13 @@ class ProjectUpdateRequest(BaseModel):
     description: Optional[str] = Field(default=None, max_length=1000)
     category: Optional[str] = Field(default=None, max_length=60)
     is_public: Optional[bool] = None
+
+    @field_validator("title", "description", "category")
+    @classmethod
+    def sanitize_optional_strings(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return _validate_safe_text(v)
 
 
 class HistoryEntry(BaseModel):
@@ -183,6 +207,29 @@ class FeedbackRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=160)
     category: str = Field(default="General", max_length=60)
     message: str = Field(..., min_length=5, max_length=2000)
+
+    @field_validator("name", "category", "message")
+    @classmethod
+    def sanitize_text_fields(cls, v: str) -> str:
+        return _validate_safe_text(v)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email_format(cls, v: str) -> str:
+        cleaned = _validate_safe_text(v).lower()
+        if not _EMAIL_RE.match(cleaned):
+            raise ValueError("Please provide a valid email address.")
+        return cleaned
+
+
+class LoginRateLimitRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=160)
+    action: str = Field(default="check", pattern="^(check|failure|reset)$")
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, v: str) -> str:
+        return _validate_safe_text(v).lower()
 
 
 class FeedbackResponse(BaseModel):

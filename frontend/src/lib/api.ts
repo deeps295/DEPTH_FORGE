@@ -237,3 +237,10 @@ export async function submitFeedback(payload: {
   >("/api/feedback", payload);
   return unwrap(data);
 }
+
+export async function loginRateLimitGate(
+  email: string,
+  action: "check" | "failure" | "reset"
+): Promise<void> {
+  await apiClient.post("/api/auth/login-rate-limit", { email, action });
+}

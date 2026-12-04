@@ -191,3 +191,22 @@ create policy "generated_models_delete_own"
     bucket_id = 'generated-models'
     and (storage.foldername(name))[1] = auth.uid()::text
   );
+
+-- 6. Auto-update updated_at and lock down anonymous table privileges
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_projects_updated_at on public.projects;
+create trigger trg_projects_updated_at
+  before update on public.projects
+  for each row execute procedure public.set_updated_at();
+
+revoke all on all tables in schema public from anon;
+grant select, insert, update, delete on public.profiles, public.projects, public.generation_jobs, public.generation_history to authenticated;

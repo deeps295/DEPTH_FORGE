@@ -1,15 +1,16 @@
-"""FastAPI routes for DepthForge AI Image-to-3D reconstruction and workspace API."""
+"""FastAPI routes for DepthForge AI Image-to-3D reconstruction and hardened workspace API."""
 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import logging
 import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
@@ -23,6 +24,7 @@ from app.schemas import (
     GenerationResponse,
     HealthResponse,
     HistoryEntry,
+    LoginRateLimitRequest,
     MeshDimensions,
     MeshStats,
     PreprocessResponse,
@@ -32,10 +34,23 @@ from app.schemas import (
     UploadResponse,
     WorkspaceStats,
 )
+from app.services.backup_service import create_daily_workspace_backup
 from app.services.image_processor import MAX_IMAGE_DIM, MIN_IMAGE_DIM, preprocess_image
 from app.services.storage_service import workspace_store
-from app.utils.auth import resolve_authenticated_user_id
+from app.utils.auth import (
+    require_admin_access,
+    require_user_id,
+    resolve_authenticated_user_id,
+)
+from app.utils.rate_limit import (
+    check_rate_limit,
+    enforce_rate_limit,
+    get_client_ip,
+    reset_rate_limit_bucket,
+)
 from app.utils.signing import create_signed_download_params, verify_signed_download_params
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["DepthForge API"])
 
@@ -47,7 +62,7 @@ def _validate_upload(file: UploadFile, contents: bytes) -> None:
     if file.content_type and file.content_type.lower() not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(
             status_code=400,
-            detail=f"Unsupported image format '{file.content_type}'. Please upload JPG, PNG, or WEBP.",
+            detail="Unsupported image format. Please upload a valid JPG, PNG, or WEBP image.",
         )
     max_bytes = settings.max_upload_mb * 1024 * 1024
     if len(contents) == 0:
@@ -71,14 +86,22 @@ def _load_image_bytes_from_file_or_id(
 
     if image_id:
         clean_id = "".join(c for c in image_id.strip() if c.isalnum() or c in "-_")
+        if not clean_id:
+            raise HTTPException(status_code=400, detail="Invalid image identifier.")
         upload_dir = settings.storage_path / "uploads" / clean_id
         if upload_dir.is_dir():
             for candidate in upload_dir.iterdir():
                 if candidate.is_file() and candidate.name.startswith("original"):
                     return candidate.read_bytes(), candidate.name
-        raise HTTPException(status_code=404, detail=f"Uploaded image_id '{image_id}' not found.")
+        raise HTTPException(status_code=404, detail="Uploaded image not found.")
 
     raise HTTPException(status_code=400, detail="Provide either an image file or a valid image_id.")
+
+
+def _assert_job_access(job: dict, requester_id: Optional[str]) -> None:
+    owner_id = job.get("user_id")
+    if owner_id and owner_id != requester_id:
+        raise HTTPException(status_code=403, detail="Access denied to another user's generated job.")
 
 
 def _get_engines_list() -> List[EngineInfo]:
@@ -120,12 +143,46 @@ def list_engines() -> ApiResponse[List[EngineInfo]]:
     )
 
 
+@router.post("/auth/login-rate-limit", response_model=ApiResponse[dict])
+def login_rate_limit_gate(
+    request: Request,
+    payload: LoginRateLimitRequest,
+) -> ApiResponse[dict]:
+    """Server-side login brute-force protection keyed by IP + normalized email."""
+    ip = get_client_ip(request)
+    bucket = f"login:{ip}:{payload.email}"
+    max_attempts = settings.depthforge_login_rate_limit
+    window = settings.depthforge_login_window_seconds
+
+    if payload.action == "reset":
+        reset_rate_limit_bucket(bucket)
+        return ApiResponse(success=True, message="Login rate limit reset", data={"allowed": True})
+
+    if payload.action == "failure":
+        allowed, retry_after = check_rate_limit(bucket, max_attempts, window)
+        if not allowed:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Too many failed login attempts. Please wait {retry_after} seconds before retrying.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        return ApiResponse(success=True, message="Failure recorded", data={"allowed": True})
+
+    # action == "check": enforce global IP ceiling without consuming a failure strike
+    enforce_rate_limit(request, "login-ip-check", max_attempts * 4, window)
+    return ApiResponse(success=True, message="Login attempt allowed", data={"allowed": True})
+
+
 @router.post("/upload", response_model=ApiResponse[UploadResponse])
-async def upload_image(file: UploadFile = File(...)) -> ApiResponse[UploadResponse]:
+async def upload_image(
+    request: Request,
+    file: UploadFile = File(...),
+) -> ApiResponse[UploadResponse]:
     """Validate and preserve an uploaded image without modifying the original file."""
     import io
     from PIL import Image
 
+    enforce_rate_limit(request, "upload", 40, 60)
     contents = await file.read()
     _validate_upload(file, contents)
     try:
@@ -133,7 +190,8 @@ async def upload_image(file: UploadFile = File(...)) -> ApiResponse[UploadRespon
         img.load()
         width, height = img.size
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Invalid image data: {exc}") from exc
+        logger.warning("Invalid image upload rejected: %s", exc)
+        raise HTTPException(status_code=400, detail="Uploaded file is not a valid image.") from None
 
     if width < MIN_IMAGE_DIM or height < MIN_IMAGE_DIM:
         raise HTTPException(
@@ -158,7 +216,7 @@ async def upload_image(file: UploadFile = File(...)) -> ApiResponse[UploadRespon
     payload = UploadResponse(
         image_id=image_id,
         upload_id=image_id,
-        filename=file.filename or f"original{ext}",
+        filename=Path(file.filename or f"original{ext}").name,
         content_type=file.content_type or "image/png",
         size_bytes=len(contents),
         width=width,
@@ -187,6 +245,7 @@ def _parse_crop_box(
 
 @router.post("/preprocess", response_model=ApiResponse[PreprocessResponse])
 async def preprocess_endpoint(
+    request: Request,
     file: Optional[UploadFile] = File(default=None),
     image_id: Optional[str] = Form(default=None),
     remove_background: bool = Form(True),
@@ -195,6 +254,7 @@ async def preprocess_endpoint(
     crop_w: Optional[float] = Form(None),
     crop_h: Optional[float] = Form(None),
 ) -> ApiResponse[PreprocessResponse]:
+    enforce_rate_limit(request, "preprocess", 40, 60)
     raw_bytes = await file.read() if file is not None else None
     contents, _ = _load_image_bytes_from_file_or_id(file, raw_bytes, image_id)
 
@@ -202,9 +262,17 @@ async def preprocess_endpoint(
     job_dir = settings.storage_path / "models" / job_id
     crop_box = _parse_crop_box(crop_x, crop_y, crop_w, crop_h)
     try:
-        prep = preprocess_image(contents, job_dir, remove_bg=remove_background, crop_box=crop_box)
+        prep = await run_in_threadpool(
+            preprocess_image, contents, job_dir, 512, remove_background, crop_box
+        )
+    except ValueError as val_exc:
+        raise HTTPException(status_code=400, detail=str(val_exc)) from None
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to process image: {exc}") from exc
+        logger.exception("Image preprocessing error for job %s: %s", job_id, exc)
+        raise HTTPException(
+            status_code=400,
+            detail="Image preprocessing failed. Please ensure the file is a valid JPG or PNG.",
+        ) from None
 
     payload = PreprocessResponse(
         job_id=job_id,
@@ -228,6 +296,7 @@ def _execute_reconstruction_job(
     *,
     job_id: str,
     history_id: str,
+    effective_user: Optional[str],
     contents: bytes,
     clean_title: str,
     requested_engine: str,
@@ -299,22 +368,41 @@ def _execute_reconstruction_job(
             error_message=str(http_exc.detail),
         )
         raise
-    except Exception as exc:
+    except ValueError as val_exc:
         duration_ms = int((time.perf_counter() - start_ms) * 1000)
+        safe_msg = str(val_exc)
         workspace_store.update_history(
             history_id,
             status="failed",
             duration_ms=duration_ms,
-            error_message=str(exc),
+            error_message=safe_msg,
         )
         workspace_store.update_job(
             job_id,
             status="failed",
             progress_stage="failed",
             duration_ms=duration_ms,
-            error_message=str(exc),
+            error_message=safe_msg,
         )
-        raise HTTPException(status_code=400, detail=f"Generation failed: {exc}") from exc
+        raise HTTPException(status_code=400, detail=safe_msg) from None
+    except Exception as exc:
+        logger.exception("3D reconstruction error for job %s: %s", job_id, exc)
+        duration_ms = int((time.perf_counter() - start_ms) * 1000)
+        safe_msg = "3D reconstruction could not complete. Please verify your image and retry."
+        workspace_store.update_history(
+            history_id,
+            status="failed",
+            duration_ms=duration_ms,
+            error_message=safe_msg,
+        )
+        workspace_store.update_job(
+            job_id,
+            status="failed",
+            progress_stage="failed",
+            duration_ms=duration_ms,
+            error_message=safe_msg,
+        )
+        raise HTTPException(status_code=500, detail=safe_msg) from None
 
     engine_executed = mesh_res["engine_executed"]
     depth_method = mesh_res["depth_method"]
@@ -339,6 +427,7 @@ def _execute_reconstruction_job(
 
     response = GenerationResponse(
         job_id=job_id,
+        user_id=effective_user,
         title=clean_title,
         status="completed",
         progress_stage="completed",
@@ -384,6 +473,7 @@ def _execute_reconstruction_job(
 
 @router.post("/generate", response_model=ApiResponse[GenerationResponse])
 async def generate_3d_model(
+    request: Request,
     file: Optional[UploadFile] = File(default=None),
     image_id: Optional[str] = Form(default=None),
     title: str = Form("Untitled Model"),
@@ -402,16 +492,17 @@ async def generate_3d_model(
     user_id: Optional[str] = Form(None),
     auth_user_id: Optional[str] = Depends(resolve_authenticated_user_id),
 ) -> ApiResponse[GenerationResponse]:
+    enforce_rate_limit(request, "generate", 20, 60)
     start_ms = time.perf_counter()
     raw_bytes = await file.read() if file is not None else None
-    effective_user = auth_user_id or user_id
+    effective_user = auth_user_id or (None if settings.is_production else user_id)
     requested_engine = engine.lower().strip()
     job_id = str(uuid.uuid4())[:12]
     history_id = str(uuid.uuid4())
     created_at = datetime.now(timezone.utc).isoformat()
 
-    initial_title = title.strip() or (
-        Path(file.filename).stem if file and file.filename else "Generated Model"
+    initial_title = title.strip()[:120] or (
+        Path(file.filename).stem[:120] if file and file.filename else "Generated Model"
     )
     workspace_store.append_history(
         HistoryEntry(
@@ -441,12 +532,12 @@ async def generate_3d_model(
         )
         raise
 
-    clean_title = title.strip() or (Path(resolved_name).stem or "Generated Model")
+    clean_title = title.strip()[:120] or (Path(resolved_name).stem[:120] or "Generated Model")
     crop_box = _parse_crop_box(crop_x, crop_y, crop_w, crop_h)
 
-    # Persist initial queued job record
     queued_record = GenerationResponse(
         job_id=job_id,
+        user_id=effective_user,
         title=clean_title,
         status="queued",
         progress_stage="queued",
@@ -466,6 +557,7 @@ async def generate_3d_model(
     job_kwargs = dict(
         job_id=job_id,
         history_id=history_id,
+        effective_user=effective_user,
         contents=contents,
         clean_title=clean_title,
         requested_engine=requested_engine,
@@ -490,7 +582,6 @@ async def generate_3d_model(
         _WORKER_POOL.submit(_bg_runner)
         return ApiResponse(success=True, message="Generation queued", data=queued_record)
 
-    # Offload CPU/GPU heavy work off the async event loop so concurrent API calls stay responsive
     response = await run_in_threadpool(_execute_reconstruction_job, **job_kwargs)
     return ApiResponse(success=True, message="3D model generated successfully", data=response)
 
@@ -503,6 +594,7 @@ def get_generation_job(
     job = workspace_store.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Generation job not found.")
+    _assert_job_access(job, auth_user_id)
     return ApiResponse(
         success=True,
         message="Generation job retrieved",
@@ -511,10 +603,14 @@ def get_generation_job(
 
 
 @router.get("/models/{job_id}", response_model=ApiResponse[GenerationResponse])
-def get_generated_model(job_id: str) -> ApiResponse[GenerationResponse]:
+def get_generated_model(
+    job_id: str,
+    auth_user_id: Optional[str] = Depends(resolve_authenticated_user_id),
+) -> ApiResponse[GenerationResponse]:
     job = workspace_store.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Generated model job not found.")
+    _assert_job_access(job, auth_user_id)
     return ApiResponse(
         success=True,
         message="Generated model retrieved",
@@ -523,11 +619,19 @@ def get_generated_model(job_id: str) -> ApiResponse[GenerationResponse]:
 
 
 @router.get("/models/{job_id}/export/{fmt}")
-def export_generated_model(job_id: str, fmt: str) -> FileResponse:
+def export_generated_model(
+    job_id: str,
+    fmt: str,
+    auth_user_id: Optional[str] = Depends(resolve_authenticated_user_id),
+) -> FileResponse:
     fmt_clean = fmt.lower().strip()
     if fmt_clean not in {"glb", "obj", "stl"}:
         raise HTTPException(status_code=400, detail="Format must be glb, obj, or stl.")
-    model_file = settings.storage_path / "models" / job_id / f"model.{fmt_clean}"
+    job = workspace_store.get_job(job_id)
+    if job:
+        _assert_job_access(job, auth_user_id)
+    clean_job_id = "".join(c for c in job_id if c.isalnum() or c in "-_")
+    model_file = settings.storage_path / "models" / clean_job_id / f"model.{fmt_clean}"
     if not model_file.exists():
         raise HTTPException(status_code=404, detail="Requested 3D file not found.")
     media_types = {
@@ -538,7 +642,7 @@ def export_generated_model(job_id: str, fmt: str) -> FileResponse:
     return FileResponse(
         path=model_file,
         media_type=media_types[fmt_clean],
-        filename=f"depthforge-{job_id}.{fmt_clean}",
+        filename=f"depthforge-{clean_job_id}.{fmt_clean}",
     )
 
 
@@ -546,7 +650,6 @@ def export_generated_model(job_id: str, fmt: str) -> FileResponse:
 def get_signed_project_download_url(
     project_id: str,
     fmt: str = Query("glb"),
-    user_id: Optional[str] = Query(None),
     auth_user_id: Optional[str] = Depends(resolve_authenticated_user_id),
 ) -> ApiResponse[dict]:
     fmt_clean = fmt.lower().strip()
@@ -555,8 +658,7 @@ def get_signed_project_download_url(
     record = workspace_store.get_project(project_id)
     if not record:
         raise HTTPException(status_code=404, detail="Project not found.")
-    effective_user = auth_user_id or user_id
-    if not record.is_public and record.user_id and effective_user != record.user_id:
+    if not record.is_public and record.user_id and auth_user_id != record.user_id:
         raise HTTPException(status_code=403, detail="Access denied to another user's project.")
     signed = create_signed_download_params(project_id, fmt_clean)
     return ApiResponse(
@@ -575,7 +677,6 @@ def download_project_model(
     fmt: str = Query("glb"),
     expires: Optional[int] = Query(None),
     sig: Optional[str] = Query(None),
-    user_id: Optional[str] = Query(None),
     auth_user_id: Optional[str] = Depends(resolve_authenticated_user_id),
 ) -> FileResponse:
     fmt_clean = fmt.lower().strip()
@@ -591,8 +692,7 @@ def download_project_model(
         and sig is not None
         and verify_signed_download_params(project_id, fmt_clean, expires, sig)
     )
-    effective_user = auth_user_id or user_id
-    if not signed_valid and not record.is_public and record.user_id and effective_user != record.user_id:
+    if not signed_valid and not record.is_public and record.user_id and auth_user_id != record.user_id:
         raise HTTPException(status_code=403, detail="Access denied to another user's generated model.")
 
     parts = Path(record.glb_url).parts
@@ -616,15 +716,20 @@ def download_project_model(
 
 @router.get("/projects", response_model=ApiResponse[List[ProjectRecord]])
 def list_projects(
-    user_id: Optional[str] = Query(None),
     public_only: bool = Query(False),
     auth_user_id: Optional[str] = Depends(resolve_authenticated_user_id),
 ) -> ApiResponse[List[ProjectRecord]]:
-    effective_user = auth_user_id or user_id
+    if public_only:
+        return ApiResponse(
+            success=True,
+            message="Public showcase projects retrieved",
+            data=workspace_store.list_projects(public_only=True),
+        )
+    owner = require_user_id(auth_user_id)
     return ApiResponse(
         success=True,
         message="Projects retrieved",
-        data=workspace_store.list_projects(user_id=effective_user, public_only=public_only),
+        data=workspace_store.list_projects(user_id=owner, public_only=False),
     )
 
 
@@ -633,25 +738,29 @@ def create_project(
     req: ProjectCreateRequest,
     auth_user_id: Optional[str] = Depends(resolve_authenticated_user_id),
 ) -> ApiResponse[ProjectRecord]:
-    if auth_user_id:
-        req.user_id = auth_user_id
+    effective_user = auth_user_id or (None if settings.is_production else req.user_id)
+    owner = require_user_id(effective_user)
+    req.user_id = owner
+
+    job = workspace_store.get_job(req.job_id)
+    if job:
+        _assert_job_access(job, owner)
+
     record = workspace_store.create_project(req)
     if not record:
-        raise HTTPException(status_code=404, detail="Associated generation job_id not found.")
+        raise HTTPException(status_code=404, detail="Associated generation job not found.")
     return ApiResponse(success=True, message="Project saved", data=record)
 
 
 @router.get("/projects/{project_id}", response_model=ApiResponse[ProjectRecord])
 def get_project(
     project_id: str,
-    user_id: Optional[str] = Query(None),
     auth_user_id: Optional[str] = Depends(resolve_authenticated_user_id),
 ) -> ApiResponse[ProjectRecord]:
     record = workspace_store.get_project(project_id)
     if not record:
         raise HTTPException(status_code=404, detail="Project not found.")
-    effective_user = auth_user_id or user_id
-    if not record.is_public and record.user_id and effective_user and effective_user != record.user_id:
+    if not record.is_public and record.user_id and auth_user_id != record.user_id:
         raise HTTPException(status_code=403, detail="Access denied to another user's project.")
     return ApiResponse(success=True, message="Project details retrieved", data=record)
 
@@ -660,14 +769,13 @@ def get_project(
 def update_project(
     project_id: str,
     req: ProjectUpdateRequest,
-    user_id: Optional[str] = Query(None),
     auth_user_id: Optional[str] = Depends(resolve_authenticated_user_id),
 ) -> ApiResponse[ProjectRecord]:
+    owner = require_user_id(auth_user_id)
     existing = workspace_store.get_project(project_id)
     if not existing:
         raise HTTPException(status_code=404, detail="Project not found.")
-    effective_user = auth_user_id or user_id
-    if existing.user_id and effective_user and effective_user != existing.user_id:
+    if existing.user_id and existing.user_id != owner:
         raise HTTPException(status_code=403, detail="Access denied to modify another user's project.")
     record = workspace_store.update_project(project_id, req)
     assert record is not None
@@ -677,27 +785,25 @@ def update_project(
 @router.post("/projects/{project_id}/duplicate", response_model=ApiResponse[ProjectRecord], status_code=201)
 def duplicate_project(
     project_id: str,
-    user_id: Optional[str] = Query(None),
     auth_user_id: Optional[str] = Depends(resolve_authenticated_user_id),
 ) -> ApiResponse[ProjectRecord]:
-    effective_user = auth_user_id or user_id
-    record = workspace_store.duplicate_project(project_id, user_id=effective_user)
+    owner = require_user_id(auth_user_id)
+    record = workspace_store.duplicate_project(project_id, user_id=owner)
     if not record:
-        raise HTTPException(status_code=404, detail="Project not found or not owned by user.")
+        raise HTTPException(status_code=404, detail="Project not found or access denied.")
     return ApiResponse(success=True, message="Project duplicated", data=record)
 
 
 @router.delete("/projects/{project_id}", response_model=ApiResponse[dict])
 def delete_project(
     project_id: str,
-    user_id: Optional[str] = Query(None),
     auth_user_id: Optional[str] = Depends(resolve_authenticated_user_id),
 ) -> ApiResponse[dict]:
+    owner = require_user_id(auth_user_id)
     existing = workspace_store.get_project(project_id)
     if not existing:
         raise HTTPException(status_code=404, detail="Project not found.")
-    effective_user = auth_user_id or user_id
-    if effective_user and existing.user_id and existing.user_id != effective_user:
+    if existing.user_id and existing.user_id != owner:
         raise HTTPException(status_code=403, detail="You do not have permission to delete this project.")
     workspace_store.delete_project(project_id)
     return ApiResponse(
@@ -709,41 +815,40 @@ def delete_project(
 
 @router.get("/history", response_model=ApiResponse[List[HistoryEntry]])
 def list_history(
-    user_id: Optional[str] = Query(None),
     auth_user_id: Optional[str] = Depends(resolve_authenticated_user_id),
 ) -> ApiResponse[List[HistoryEntry]]:
-    effective_user = auth_user_id or user_id
+    owner = require_user_id(auth_user_id)
     return ApiResponse(
         success=True,
         message="Generation history retrieved",
-        data=workspace_store.list_history(user_id=effective_user),
+        data=workspace_store.list_history(user_id=owner),
     )
 
 
 @router.get("/stats", response_model=ApiResponse[WorkspaceStats])
 def get_workspace_stats(
-    user_id: Optional[str] = Query(None),
     auth_user_id: Optional[str] = Depends(resolve_authenticated_user_id),
 ) -> ApiResponse[WorkspaceStats]:
-    effective_user = auth_user_id or user_id
+    owner = require_user_id(auth_user_id)
     return ApiResponse(
         success=True,
         message="Workspace statistics retrieved",
-        data=WorkspaceStats(**workspace_store.compute_stats(user_id=effective_user)),
+        data=WorkspaceStats(**workspace_store.compute_stats(user_id=owner)),
     )
 
 
 @router.post("/feedback", response_model=ApiResponse[FeedbackResponse], status_code=201)
-def submit_feedback(req: FeedbackRequest) -> ApiResponse[FeedbackResponse]:
+def submit_feedback(request: Request, req: FeedbackRequest) -> ApiResponse[FeedbackResponse]:
+    enforce_rate_limit(request, "feedback", 10, 300)
     created_at = datetime.now(timezone.utc).isoformat()
     entry_id = str(uuid.uuid4())
     workspace_store.save_feedback(
         {
             "id": entry_id,
-            "name": req.name.strip(),
-            "email": req.email.strip(),
-            "category": req.category.strip(),
-            "message": req.message.strip(),
+            "name": req.name,
+            "email": req.email,
+            "category": req.category,
+            "message": req.message,
             "created_at": created_at,
         }
     )
@@ -755,10 +860,26 @@ def submit_feedback(req: FeedbackRequest) -> ApiResponse[FeedbackResponse]:
 
 
 @router.post("/maintenance/cleanup", response_model=ApiResponse[dict])
-def cleanup_temp_files(max_age_hours: int = Query(24, ge=0, le=720)) -> ApiResponse[dict]:
+def cleanup_temp_files(
+    max_age_hours: int = Query(24, ge=0, le=720),
+    _: None = Depends(require_admin_access),
+) -> ApiResponse[dict]:
     removed = workspace_store.cleanup_expired_uploads(max_age_seconds=max_age_hours * 3600)
     return ApiResponse(
         success=True,
         message="Temporary upload cleanup finished",
         data={"removed_directories": removed},
+    )
+
+
+@router.post("/maintenance/backup", response_model=ApiResponse[dict])
+def trigger_workspace_backup(
+    keep_last: int = Query(14, ge=1, le=90),
+    _: None = Depends(require_admin_access),
+) -> ApiResponse[dict]:
+    result = create_daily_workspace_backup(keep_last=keep_last)
+    return ApiResponse(
+        success=True,
+        message="Daily workspace backup completed",
+        data=result,
     )
