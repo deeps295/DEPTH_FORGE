@@ -1,0 +1,82 @@
+[
+  {
+    "name": "red_black_camera",
+    "dominant_colors": [
+      "#12141A",
+      "#1C202A",
+      "#282B36",
+      "#DB2626",
+      "#5A494B"
+    ],
+    "material_estimate": {
+      "finish": "neutral_standard",
+      "roughness": 0.58,
+      "metalness": 0.08,
+      "texture_detail_score": 0.278
+    },
+    "vertex_count": 15350,
+    "face_count": 30668,
+    "is_watertight": false,
+    "glb_bytes": 921336
+  },
+  {
+    "name": "brown_wooden_chair",
+    "dominant_colors": [
+      "#8B5A2B",
+      "#654321",
+      "#54483D",
+      "#482F15",
+      "#9A9998"
+    ],
+    "material_estimate": {
+      "finish": "neutral_standard",
+      "roughness": 0.58,
+      "metalness": 0.08,
+      "texture_detail_score": 0.211
+    },
+    "vertex_count": 9854,
+    "face_count": 19688,
+    "is_watertight": false,
+    "glb_bytes": 572552
+  },
+  {
+    "name": "blue_white_sneaker",
+    "dominant_colors": [
+      "#2563EB",
+      "#1D4ED8",
+      "#1D3FAB",
+      "#424C65",
+      "#A4A9B5"
+    ],
+    "material_estimate": {
+      "finish": "satin_plastic",
+      "roughness": 0.42,
+      "metalness": 0.12,
+      "texture_detail_score": 0.233
+    },
+    "vertex_count": 6576,
+    "face_count": 13116,
+    "is_watertight": false,
+    "glb_bytes": 401760
+  },
+  {
+    "name": "silver_metallic_bottle",
+    "dominant_colors": [
+      "#B6C0CC",
+      "#838993",
+      "#495668",
+      "#38414E",
+      "#A4ACB7"
+    ],
+    "material_estimate": {
+      "finish": "neutral_standard",
+      "roughness": 0.58,
+      "metalness": 0.08,
+      "texture_detail_score": 0.194
+    },
+    "vertex_count": 5576,
+    "face_count": 11133,
+    "is_watertight": false,
+    "glb_bytes": 334908
+  }
+]
