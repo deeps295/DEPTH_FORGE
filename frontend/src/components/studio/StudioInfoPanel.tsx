@@ -43,7 +43,7 @@ export const StudioInfoPanel: React.FC<StudioInfoPanelProps> = ({
   title,
   statusLabel,
   originalPreviewUrl,
-  preprocessed,
+  preprocessed: _preprocessed,
   result,
   outputFormat,
   category,
@@ -54,18 +54,6 @@ export const StudioInfoPanel: React.FC<StudioInfoPanelProps> = ({
   onIsPublicChange,
   savedProjectId,
 }) => {
-  const colorSwatches =
-    result?.color_distribution?.length
-      ? result.color_distribution
-      : preprocessed?.color_distribution?.length
-      ? preprocessed.color_distribution
-      : (result?.dominant_colors || preprocessed?.dominant_colors || []).map((hex, i) => ({
-          hex,
-          ratio: 0,
-          role: i < 2 ? "dominant" : "secondary",
-        }));
-
-  const matEstimate = result?.material_estimate || preprocessed?.material_estimate || null;
   const activeFormat = result?.primary_format || outputFormat;
   const activeFileSize = result?.stats?.file_sizes_bytes?.[activeFormat];
 
@@ -98,63 +86,14 @@ export const StudioInfoPanel: React.FC<StudioInfoPanelProps> = ({
             </div>
           )}
           <div className="min-w-0">
-            <p className="text-xs font-bold text-ink dark:text-pearl">Original Reference</p>
+            <p className="text-xs font-bold text-ink dark:text-pearl">Reference Image</p>
             <p className="text-[11px] text-ink/60 dark:text-pearl/60 truncate">
-              {result
-                ? `Segmented: ${result.segmentation_method}`
-                : preprocessed
-                ? `Segmented: ${preprocessed.segmentation_method}`
-                : originalPreviewUrl
-                ? "Original upload preserved"
-                : "No image loaded"}
+              {result ? "Ready for 3D inspection" : originalPreviewUrl ? "Image loaded" : "No image selected"}
             </p>
           </div>
         </div>
 
-        {/* Dominant & Secondary Original Colours */}
-        <div>
-          <p className="text-xs font-semibold text-ink/80 dark:text-pearl/80 mb-2">
-            Colour Distribution (Dominant & Secondary)
-          </p>
-          {colorSwatches.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {colorSwatches.map((swatch) => (
-                <div
-                  key={swatch.hex}
-                  title={`${swatch.role} color`}
-                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full border border-ink/10 dark:border-pearl/10 bg-pearl-50 dark:bg-ink-900 text-[10px] font-mono text-ink/80 dark:text-pearl/80"
-                >
-                  <span
-                    className="w-3 h-3 rounded-full border border-ink/15"
-                    style={{ backgroundColor: swatch.hex }}
-                  />
-                  <span>{swatch.hex}</span>
-                  {swatch.ratio > 0 && (
-                    <span className="text-ink/50 dark:text-pearl/50">
-                      {Math.round(swatch.ratio * 100)}%
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-[11px] text-ink/55 dark:text-pearl/55">
-              Extracted automatically after preprocessing or generation.
-            </p>
-          )}
-        </div>
-
-        {/* Estimated Material Finish */}
-        {matEstimate && (
-          <div className="p-2.5 rounded-xl bg-pearl-200/65 dark:bg-ink-800/65 text-[11px] flex items-center justify-between gap-2">
-            <span className="text-ink/60 dark:text-pearl/60">Surface Finish</span>
-            <strong className="text-ink dark:text-pearl capitalize">
-              {matEstimate.finish.replace(/_/g, " ")} (R:{matEstimate.roughness} / M:{matEstimate.metalness})
-            </strong>
-          </div>
-        )}
-
-        {/* Real Geometry & Export Metadata */}
+        {/* Geometry & Export Metadata */}
         <div className="grid grid-cols-2 gap-2.5 text-xs">
           <div className="p-2.5 rounded-xl bg-pearl-200/65 dark:bg-ink-800/65">
             <span className="text-[10px] text-ink/55 dark:text-pearl/55 block">Dimensions</span>
@@ -194,33 +133,7 @@ export const StudioInfoPanel: React.FC<StudioInfoPanelProps> = ({
                 : "Not generated yet"}
             </strong>
           </div>
-          <div className="col-span-2 p-2.5 rounded-xl bg-pearl-200/65 dark:bg-ink-800/65">
-            <span className="text-[10px] text-ink/55 dark:text-pearl/55 block">
-              Mesh Validation
-            </span>
-            <strong className="text-ink dark:text-pearl text-[11px] font-medium">
-              {result
-                ? `Watertight: ${result.stats.is_watertight ? "Yes" : "No"} • Normals: ${
-                    result.stats.normals_valid !== false ? "Valid" : "Check"
-                  }${result.stats.manufacturing_ready ? " • Print-Ready" : ""}`
-                : "Validated upon generation"}
-            </strong>
-          </div>
-          <div className="col-span-2 p-2.5 rounded-xl bg-pearl-200/65 dark:bg-ink-800/65">
-            <span className="text-[10px] text-ink/55 dark:text-pearl/55 block">
-              Texture / Colour Mapping
-            </span>
-            <strong className="text-ink dark:text-pearl text-[11px] font-medium">
-              {result ? result.texture_info : "UV texture atlas + PBR material (when generated)"}
-            </strong>
-          </div>
         </div>
-
-        {/* Single-image reconstruction transparency note */}
-        <p className="text-[10px] text-ink/55 dark:text-pearl/55 leading-relaxed">
-          {result?.limitation_notice ||
-            "Single-image note: hidden rear surfaces, unseen geometry, and exact physical materials cannot be recovered with certainty from one photograph."}
-        </p>
       </div>
 
       {/* Save Metadata Form */}

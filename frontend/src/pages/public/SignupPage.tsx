@@ -1,9 +1,8 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, Lock, Mail, User, ArrowRight, CheckCircle2 } from "lucide-react";
-import { PublicLayout } from "../../components/layout/PublicLayout";
+import { AuthLayout } from "../../components/layout/AuthLayout";
 import { GlassCard } from "../../components/ui/GlassCard";
-import { StatusBadge } from "../../components/ui/StatusBadge";
 import { MagneticButton } from "../../components/background/MotionPrimitives";
 import { useAuth } from "../../context/AuthContext";
 
@@ -18,7 +17,7 @@ function evaluatePasswordStrength(pw: string) {
 }
 
 export const SignupPage: React.FC = () => {
-  const { signup, isSupabaseReady } = useAuth();
+  const { user, signup } = useAuth();
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState("");
@@ -30,6 +29,12 @@ export const SignupPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [verificationNotice, setVerificationNotice] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      navigate("/app", { replace: true });
+    }
+  }, [user, navigate]);
 
   const strength = useMemo(() => evaluatePasswordStrength(password), [password]);
 
@@ -74,18 +79,15 @@ export const SignupPage: React.FC = () => {
   };
 
   return (
-    <PublicLayout>
-      <section className="max-w-md mx-auto px-4 py-12 sm:py-16">
+    <AuthLayout>
+      <section className="max-w-md w-full mx-auto">
         <GlassCard hoverable={false} className="p-7 sm:p-9 space-y-5">
           <div className="space-y-2 text-center">
-            <StatusBadge tone={isSupabaseReady ? "coral" : "neutral"}>
-              {isSupabaseReady ? "Supabase Account Creation" : "Local Preview Auth Mode"}
-            </StatusBadge>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-ink dark:text-pearl">
               Create your account
             </h1>
             <p className="text-sm text-ink/65 dark:text-pearl/65">
-              Start transforming 2D images into interactive 3D models.
+              Start transforming ordinary images into 3D models.
             </p>
           </div>
 
@@ -126,7 +128,7 @@ export const SignupPage: React.FC = () => {
                     type="text"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Alex Rivera"
+                    placeholder="Your full name"
                     className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-ink/12 dark:border-pearl/15 bg-pearl-50 dark:bg-ink-900 text-sm text-ink dark:text-pearl focus:outline-none focus:ring-2 focus:ring-coral"
                     required
                   />
@@ -176,7 +178,6 @@ export const SignupPage: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Password strength meter */}
                 {password.length > 0 && (
                   <div className="mt-2 space-y-1">
                     <div className="grid grid-cols-4 gap-1.5">
@@ -225,9 +226,7 @@ export const SignupPage: React.FC = () => {
                   onChange={(e) => setAcceptedTerms(e.target.checked)}
                   className="mt-0.5 rounded border-ink/25 text-coral focus:ring-coral"
                 />
-                <span>
-                  I agree to the DepthForge workspace terms and understand reconstructions are processed securely.
-                </span>
+                <span>I agree to the Terms of Service and Privacy Policy.</span>
               </label>
 
               <MagneticButton
@@ -250,6 +249,6 @@ export const SignupPage: React.FC = () => {
           </p>
         </GlassCard>
       </section>
-    </PublicLayout>
+    </AuthLayout>
   );
 };

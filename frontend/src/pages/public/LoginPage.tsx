@@ -1,14 +1,13 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Eye, EyeOff, Lock, Mail, ArrowRight, Info } from "lucide-react";
-import { PublicLayout } from "../../components/layout/PublicLayout";
+import { Eye, EyeOff, Lock, Mail, ArrowRight } from "lucide-react";
+import { AuthLayout } from "../../components/layout/AuthLayout";
 import { GlassCard } from "../../components/ui/GlassCard";
-import { StatusBadge } from "../../components/ui/StatusBadge";
 import { MagneticButton } from "../../components/background/MotionPrimitives";
 import { useAuth } from "../../context/AuthContext";
 
 export const LoginPage: React.FC = () => {
-  const { login, loginWithGoogle, isSupabaseReady } = useAuth();
+  const { user, login, loginWithGoogle, isSupabaseReady } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = (location.state as { from?: string } | null)?.from || "/app";
@@ -18,6 +17,12 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (user) {
+      navigate(redirectTo, { replace: true });
+    }
+  }, [user, navigate, redirectTo]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,34 +47,22 @@ export const LoginPage: React.FC = () => {
     try {
       await loginWithGoogle();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Google OAuth unavailable.");
+      setError(err instanceof Error ? err.message : "Google sign-in unavailable.");
     }
   };
 
   return (
-    <PublicLayout>
-      <section className="max-w-md mx-auto px-4 py-14 sm:py-20">
+    <AuthLayout>
+      <section className="max-w-md w-full mx-auto">
         <GlassCard hoverable={false} className="p-7 sm:p-9 space-y-6">
           <div className="space-y-2 text-center">
-            <StatusBadge tone={isSupabaseReady ? "coral" : "neutral"}>
-              {isSupabaseReady ? "Supabase Auth Connected" : "Local Preview Auth Mode"}
-            </StatusBadge>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-ink dark:text-pearl">
               Welcome back
             </h1>
             <p className="text-sm text-ink/65 dark:text-pearl/65">
-              Sign in to access your DepthForge AI Studio and saved 3D projects.
+              Sign in to access DepthForge and your 3D workspace.
             </p>
           </div>
-
-          {!isSupabaseReady && (
-            <div className="rounded-2xl border border-ink/10 dark:border-pearl/12 bg-pearl-200/70 dark:bg-ink-800/70 p-3.5 text-xs text-ink/75 dark:text-pearl/75 flex gap-2.5">
-              <Info className="w-4 h-4 text-coral shrink-0 mt-0.5" />
-              <span>
-                Supabase credentials are not configured in <code>frontend/.env</code>. Accounts created here use salted PBKDF2 local session persistence (no plaintext passwords).
-              </span>
-            </div>
-          )}
 
           {error && (
             <div
@@ -162,6 +155,6 @@ export const LoginPage: React.FC = () => {
           </p>
         </GlassCard>
       </section>
-    </PublicLayout>
+    </AuthLayout>
   );
 };

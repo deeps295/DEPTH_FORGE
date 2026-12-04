@@ -22,17 +22,43 @@ def _has_meaningful_alpha(rgba: np.ndarray) -> bool:
     return 0.03 < transparent_ratio < 0.97 and opaque_ratio > 0.03
 
 
+_REMBG_SESSION = None
+
+
+def _drop_tiny_islands(binary_mask: np.ndarray, min_rel_area: float = 0.008) -> np.ndarray:
+    """Remove isolated speckle noise without filling interior cutout holes (e.g. between chair legs)."""
+    num_labels, labels, stats, _ = cv2.connectedComponentsWithStats((binary_mask > 0).astype(np.uint8), connectivity=8)
+    if num_labels <= 1:
+        return binary_mask
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    max_area = int(areas.max()) if len(areas) > 0 else 0
+    threshold_area = max(16, int(max_area * min_rel_area))
+    cleaned = np.zeros_like(binary_mask, dtype=np.uint8)
+    for label_idx in range(1, num_labels):
+        if int(stats[label_idx, cv2.CC_STAT_AREA]) >= threshold_area:
+            cleaned[labels == label_idx] = 255
+    return cleaned if np.any(cleaned) else binary_mask
+
+
 def _segment_with_rembg(pil_img: Image.Image) -> Tuple[np.ndarray, str] | None:
-    """Attempt neural background removal via rembg (U2-Net)."""
+    """Attempt neural background removal via rembg (cached U2-Net ONNX session)."""
+    global _REMBG_SESSION
     try:
-        from rembg import remove  # type: ignore
+        from rembg import new_session, remove  # type: ignore
+
+        if _REMBG_SESSION is None:
+            _REMBG_SESSION = new_session("u2net")
 
         buf = io.BytesIO()
         pil_img.convert("RGB").save(buf, format="PNG")
-        out_bytes = remove(buf.getvalue())
+        out_bytes = remove(buf.getvalue(), session=_REMBG_SESSION)
         out_img = Image.open(io.BytesIO(out_bytes)).convert("RGBA")
         rgba = np.array(out_img)
-        if np.mean(rgba[:, :, 3] > 20) > 0.02:
+        fg_binary = (rgba[:, :, 3] > 105).astype(np.uint8) * 255
+        if np.mean(fg_binary > 0) > 0.02:
+            fg_clean = _drop_tiny_islands(fg_binary, min_rel_area=0.01)
+            alpha_refined = np.where(fg_clean > 0, rgba[:, :, 3], 0).astype(np.uint8)
+            rgba[:, :, 3] = alpha_refined
             return rgba, "rembg_u2net"
     except Exception as exc:  # pragma: no cover - optional runtime dependency
         logger.info("rembg unavailable or offline (%s); using OpenCV segmentation fallback.", exc)
@@ -40,9 +66,9 @@ def _segment_with_rembg(pil_img: Image.Image) -> Tuple[np.ndarray, str] | None:
 
 
 def _segment_with_opencv(rgb: np.ndarray) -> Tuple[np.ndarray, str]:
-    """Segment foreground object using border-color distance + GrabCut refinement."""
+    """Segment foreground object using border-color distance, saliency, and GrabCut refinement."""
     h, w = rgb.shape[:2]
-    border_width = max(4, min(h, w) // 24)
+    border_width = max(4, min(h, w) // 22)
 
     # Sample border pixels to estimate background color distribution
     top = rgb[:border_width, :, :].reshape(-1, 3)
@@ -58,15 +84,15 @@ def _segment_with_opencv(rgb: np.ndarray) -> Tuple[np.ndarray, str]:
 
     # Adaptive threshold based on border variance
     border_lab = cv2.cvtColor(border_pixels.reshape(1, -1, 3).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)[0]
-    border_spread = float(np.percentile(np.linalg.norm(border_lab - bg_lab, axis=1), 90))
-    thresh = max(16.0, border_spread * 1.45)
+    border_spread = float(np.percentile(np.linalg.norm(border_lab - bg_lab, axis=1), 88))
+    thresh = max(14.0, border_spread * 1.35)
 
     gc_mask = np.full((h, w), cv2.GC_PR_BGD, dtype=np.uint8)
     gc_mask[color_dist > thresh] = cv2.GC_PR_FGD
-    gc_mask[color_dist > thresh * 2.0] = cv2.GC_FGD
+    gc_mask[color_dist > thresh * 1.85] = cv2.GC_FGD
 
-    # Keep outer border strongly biased toward background
-    pad = max(2, min(h, w) // 40)
+    # Keep outer corners & extreme margins strongly biased toward background
+    pad = max(2, min(h, w) // 48)
     gc_mask[:pad, :] = cv2.GC_BGD
     gc_mask[-pad:, :] = cv2.GC_BGD
     gc_mask[:, :pad] = cv2.GC_BGD
@@ -76,36 +102,41 @@ def _segment_with_opencv(rgb: np.ndarray) -> Tuple[np.ndarray, str]:
     fgd_model = np.zeros((1, 65), np.float64)
 
     try:
-        cv2.grabCut(rgb, gc_mask, None, bgd_model, fgd_model, 3, cv2.GC_INIT_WITH_MASK)
+        cv2.grabCut(rgb, gc_mask, None, bgd_model, fgd_model, 4, cv2.GC_INIT_WITH_MASK)
         fg_binary = np.where((gc_mask == cv2.GC_FGD) | (gc_mask == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
     except Exception:
         fg_binary = (color_dist > thresh).astype(np.uint8) * 255
 
-    # Clean noise and fill small holes
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-    fg_binary = cv2.morphologyEx(fg_binary, cv2.MORPH_CLOSE, kernel, iterations=2)
-    fg_binary = cv2.morphologyEx(fg_binary, cv2.MORPH_OPEN, kernel, iterations=1)
-
     fg_ratio = float(np.mean(fg_binary > 127))
     if fg_ratio < 0.04 or fg_ratio > 0.96:
-        # Fallback to centered elliptical soft-foreground if image fills frame or has complex background
-        fg_binary = np.zeros((h, w), dtype=np.uint8)
-        cv2.ellipse(
-            fg_binary,
-            (w // 2, h // 2),
-            (int(w * 0.42), int(h * 0.42)),
-            0,
-            0,
-            360,
-            255,
-            -1,
-        )
-        method = "opencv_center_prior"
+        # Second pass: centered bounding-rect GrabCut (avoids hard-coded oval cutouts)
+        try:
+            rect_mask = np.zeros((h, w), dtype=np.uint8)
+            rect = (max(2, int(w * 0.08)), max(2, int(h * 0.06)), max(8, int(w * 0.84)), max(8, int(h * 0.88)))
+            bgd2 = np.zeros((1, 65), np.float64)
+            fgd2 = np.zeros((1, 65), np.float64)
+            cv2.grabCut(rgb, rect_mask, rect, bgd2, fgd2, 4, cv2.GC_INIT_WITH_RECT)
+            fg_rect = np.where((rect_mask == cv2.GC_FGD) | (rect_mask == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
+            rect_ratio = float(np.mean(fg_rect > 127))
+            if 0.04 <= rect_ratio <= 0.94:
+                fg_binary = fg_rect
+                method = "opencv_grabcut_rect"
+            else:
+                raise ValueError("Rect GrabCut covered too little/much area")
+        except Exception:
+            # Saliency contrast threshold fallback (preserves real object edges rather than ovals)
+            saliency_u8 = cv2.normalize(color_dist, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+            _, fg_binary = cv2.threshold(saliency_u8, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+            method = "opencv_saliency_otsu"
     else:
         method = "opencv_grabcut"
 
-    # Soft feathering on alpha edge
-    alpha = cv2.GaussianBlur(fg_binary, (5, 5), 0)
+    # Light open removes specks while preserving open interior holes (chair legs, handles)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    fg_binary = cv2.morphologyEx(fg_binary, cv2.MORPH_OPEN, kernel, iterations=1)
+    fg_binary = _drop_tiny_islands(fg_binary, min_rel_area=0.01)
+
+    alpha = cv2.GaussianBlur(fg_binary, (3, 3), 0)
     rgba = np.dstack([rgb, alpha])
     return rgba, method
 
@@ -306,7 +337,9 @@ def preprocess_image(
             rgba, seg_method = _segment_with_opencv(rgba[:, :, :3])
 
     alpha = rgba[:, :, 3]
-    ys, xs = np.where(alpha > 24)
+    ys, xs = np.where(alpha > 96)
+    if len(xs) == 0 or len(ys) == 0:
+        ys, xs = np.where(alpha > 24)
     if len(xs) > 0 and len(ys) > 0:
         x_min, x_max = int(xs.min()), int(xs.max())
         y_min, y_max = int(ys.min()), int(ys.max())
@@ -331,7 +364,9 @@ def preprocess_image(
     canvas.save(preprocessed_path, format="PNG")
 
     canvas_np = np.array(canvas)
-    mask_np = (canvas_np[:, :, 3] > 24).astype(np.uint8) * 255
+    mask_np = (canvas_np[:, :, 3] > 96).astype(np.uint8) * 255
+    if not np.any(mask_np):
+        mask_np = (canvas_np[:, :, 3] > 24).astype(np.uint8) * 255
     mask_path = output_dir / "mask.png"
     Image.fromarray(mask_np, mode="L").save(mask_path, format="PNG")
 

@@ -65,20 +65,64 @@ export const App: React.FC = () => {
     <ThemeProvider>
       <AuthProvider>
         <BrowserRouter>
-          <Suspense fallback={<LoadingScreen message="Loading DepthForge module..." />}>
+          <Suspense fallback={<LoadingScreen message="Loading DepthForge..." />}>
             <Routes>
-              {/* Public Website Routes */}
-              <Route path="/" element={<LandingPage />} />
-              <Route path="/features" element={<FeaturesPage />} />
-              <Route path="/gallery" element={<GalleryPage />} />
-              <Route path="/community" element={<CommunityPage />} />
-              <Route path="/pricing" element={<PricingPage />} />
-              <Route path="/about" element={<AboutPage />} />
+              {/* Unauthenticated Authentication Routes */}
               <Route path="/login" element={<LoginPage />} />
               <Route path="/signup" element={<SignupPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
 
-              {/* Protected Authenticated Workspace Routes */}
+              {/* All Website & Workspace Routes Require Authentication */}
+              <Route
+                path="/"
+                element={
+                  <ProtectedRoute>
+                    <LandingPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/features"
+                element={
+                  <ProtectedRoute>
+                    <FeaturesPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/gallery"
+                element={
+                  <ProtectedRoute>
+                    <GalleryPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/community"
+                element={
+                  <ProtectedRoute>
+                    <CommunityPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/pricing"
+                element={
+                  <ProtectedRoute>
+                    <PricingPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/about"
+                element={
+                  <ProtectedRoute>
+                    <AboutPage />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Authenticated Workspace Routes */}
               <Route
                 path="/app"
                 element={
@@ -144,7 +188,7 @@ export const App: React.FC = () => {
                 }
               />
 
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<Navigate to="/login" replace />} />
             </Routes>
           </Suspense>
         </BrowserRouter>

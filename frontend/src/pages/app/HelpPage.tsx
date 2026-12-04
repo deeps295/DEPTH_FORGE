@@ -32,52 +32,52 @@ const GUIDE_SECTIONS = [
   },
   {
     icon: ImageIcon,
-    title: "Image Preprocessing",
-    body: "Enable automatic background removal (rembg when available, or adaptive GrabCut segmentation) and choose framing crops without altering original image colors.",
+    title: "Image Preparation",
+    body: "Enable automatic background removal and choose framing crops while keeping your original image colors completely intact.",
   },
   {
     icon: Sparkles,
     title: "AI Generation",
-    body: "Choose Fast Draft, Balanced, or High Detail mesh presets, toggle colour preservation, and run reconstruction via TripoSR (on CUDA GPU hosts) or DepthForge's CPU Depth-to-Mesh engine.",
+    body: "Choose Fast Draft, Balanced, or High Detail quality presets, preserve original surface colors, and generate clean 3D models in seconds.",
   },
   {
     icon: Eye,
     title: "3D Model Inspection",
-    body: "Orbit, zoom, reset camera, enter fullscreen, toggle floor grid and wireframe (preserving original materials), and compare original vs generated colours side-by-side.",
+    body: "Orbit, zoom, reset camera, enter fullscreen, toggle the floor grid and wireframe, and compare original vs generated colours side-by-side.",
   },
   {
     icon: Download,
     title: "Downloading Models",
-    body: "Use the Bottom Action Bar in AI Studio or the Project Details page to download your model in GLB, OBJ, or STL format.",
+    body: "Use the action bar in AI Studio or the Project Details page to download your 3D model in GLB, OBJ, or STL format.",
   },
   {
     icon: FileCheck2,
     title: "Supported File Formats",
-    body: "Input: JPG, JPEG, PNG (up to 15 MB). Output: GLB (binary glTF 2.0 with embedded UV texture atlas & PBR material), OBJ (Wavefront mesh), and STL (3D printing).",
+    body: "Input: JPG, JPEG, PNG (up to 15 MB). Output: GLB (textured 3D web & studio asset), OBJ (standard 3D mesh), and STL (3D printing).",
   },
   {
     icon: Cpu,
-    title: "TripoSR & Cloud GPU Setup",
-    body: "On CPU-only environments, DepthForge runs its transparent Depth-to-Mesh pipeline. Connect a CUDA GPU host (~6 GB VRAM) following docs/CLOUD_GPU_TRIPOSR_SETUP.md to enable TripoSR.",
+    title: "Cloud Acceleration",
+    body: "Standard 3D reconstruction runs out of the box, with optional high-speed GPU engine acceleration when connected in production.",
   },
 ];
 
 const FAQ_ITEMS = [
   {
-    q: "Why does DepthForge preserve my original image separately from the preprocessed image?",
-    a: "Preserving the untouched upload ensures you can always reset cropping, toggle background removal, and compare original foreground colours against the rendered 3D model without losing source detail.",
+    q: "Why does DepthForge preserve my original image separately from the prepared cutout?",
+    a: "Preserving the original upload ensures you can always reset framing crops, toggle background removal, and compare original object colours against your 3D model.",
   },
   {
-    q: "Can a single photograph reconstruct unseen back geometry perfectly?",
-    a: "No. Single-image 3D reconstruction must infer hidden rear surfaces, unseen geometry, and exact physical material reflectance from visible front cues. DepthForge communicates this limitation transparently.",
+    q: "Can a single photograph capture every unseen back detail?",
+    a: "Single-photo 3D creation infers hidden back surfaces and side geometry from what is visible in the photo. Shooting slightly angled front views gives the richest depth and structure.",
   },
   {
     q: "What is the difference between GLB, OBJ, and STL exports?",
-    a: "GLB embeds the 1024×512 UV texture atlas and PBR material directly in one binary file for web and Blender. OBJ exports mesh geometry for DCC tools. STL exports triangulated geometry for 3D printing slicers.",
+    a: "GLB keeps textured colors and materials inside one compact file for web viewers and 3D software. OBJ exports universal 3D mesh geometry. STL exports solid geometry for 3D printing.",
   },
   {
-    q: "How do I connect Supabase Auth, PostgreSQL, and private storage buckets?",
-    a: "Run database/migrations/001_initial_schema.sql in your Supabase SQL Editor and add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to frontend/.env (plus SUPABASE_URL & SUPABASE_ANON_KEY in backend/.env).",
+    q: "Where are my saved models and projects stored?",
+    a: "All generated models saved to My Projects belong strictly to your signed-in account and can be reopened, renamed, duplicated, or exported at any time.",
   },
   {
     q: "Why are failed generation attempts kept in Generation History?",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 from pathlib import Path
 from typing import Optional, Tuple
@@ -17,14 +18,18 @@ _DEPTH_PIPELINE_CHECKED = False
 
 
 def neural_depth_available() -> bool:
-    """Return True if PyTorch + Transformers depth pipeline is ready in local environment."""
-    try:
-        import torch  # noqa: F401
-        import transformers  # noqa: F401
+    """Return True if PyTorch + Transformers depth pipeline packages are present locally."""
+    return (
+        importlib.util.find_spec("torch") is not None
+        and importlib.util.find_spec("transformers") is not None
+    )
 
-        return True
-    except Exception:
-        return False
+
+def _has_cached_depth_weights(model_id: str) -> bool:
+    """Quick filesystem check so we never trigger a slow cold torch/transformers import when weights aren't cached."""
+    hub_dir = Path.home() / ".cache" / "huggingface" / "hub"
+    slug = "models--" + model_id.replace("/", "--")
+    return (hub_dir / slug).exists()
 
 
 def _get_neural_depth_pipeline():
@@ -34,12 +39,21 @@ def _get_neural_depth_pipeline():
         return _DEPTH_PIPELINE
     _DEPTH_PIPELINE_CHECKED = True
 
+    model_candidates = (
+        "depth-anything/Depth-Anything-V2-Small-hf",
+        "LiheYoung/depth-anything-small-hf",
+        "Intel/dpt-hybrid-midas",
+    )
+    cached_candidates = [m for m in model_candidates if _has_cached_depth_weights(m)]
+    if not cached_candidates:
+        return None
+
     try:
         import torch
         from transformers import pipeline
 
         device = 0 if torch.cuda.is_available() else -1
-        for model_id in ("LiheYoung/depth-anything-small-hf", "Intel/dpt-hybrid-midas"):
+        for model_id in cached_candidates:
             try:
                 _DEPTH_PIPELINE = pipeline(
                     task="depth-estimation",
@@ -56,46 +70,62 @@ def _get_neural_depth_pipeline():
     return None
 
 
-def _estimate_neural_depth(rgb: np.ndarray) -> Optional[Tuple[np.ndarray, str]]:
+def _estimate_neural_depth(rgba: np.ndarray, mask: np.ndarray) -> Optional[Tuple[np.ndarray, str]]:
     pipe = _get_neural_depth_pipeline()
     if pipe is None:
         return None
     try:
-        pil_rgb = Image.fromarray(rgb, mode="RGB")
+        # Composite transparent exterior onto neutral backdrop so thin legs/slats don't get black halos
+        rgb = rgba[:, :, :3].astype(np.float32)
+        bg = np.full_like(rgb, 218.0)
+        m3 = mask[:, :, None].astype(np.float32)
+        composited = np.clip(rgb * m3 + bg * (1.0 - m3), 0, 255).astype(np.uint8)
+        pil_rgb = Image.fromarray(composited, mode="RGB")
         result = pipe(pil_rgb)
         depth_pil = result["depth"]
         depth = np.array(depth_pil.resize((rgb.shape[1], rgb.shape[0]), Image.Resampling.BILINEAR)).astype(np.float32)
         return depth, "neural_depth_monocular"
     except Exception as exc:
-        logger.warning("Neural depth inference failed (%s); falling back to geometric shading.", exc)
+        logger.warning("Neural depth inference failed (%s); falling back to structural depth.", exc)
         return None
 
 
 def _estimate_geometric_depth(rgb: np.ndarray, mask: np.ndarray) -> Tuple[np.ndarray, str]:
     """
-    Estimate smooth object depth using distance-transform volumetric inflation,
-    photometric luminance shading, and bilateral edge-preserving smoothing.
+    Estimate crisp structural object relief using perspective elevation,
+    edge-preserving luminance shading, and tight structural edge beveling (no balloon inflation).
     """
     h, w = mask.shape
     mask_u8 = mask.astype(np.uint8) * 255
+    mask_f = mask.astype(np.float32)
 
-    # 1. Silhouette distance transform -> natural rounded object thickness
-    dist = cv2.distanceTransform(mask_u8, cv2.DIST_L2, 5).astype(np.float32)
-    max_dist = float(dist.max()) if dist.max() > 0 else 1.0
-    norm_dist = np.clip(dist / max_dist, 0.0, 1.0)
-    # Spherical/ellipsoidal profile near edges, smooth plateau inward
-    volume_profile = np.sqrt(np.clip(1.0 - (1.0 - norm_dist) ** 2, 0.0, 1.0))
+    # 1. Foreground-relative vertical perspective ramp (lower foreground sits naturally closer to viewer)
+    ys, _ = np.where(mask)
+    if ys.size > 0:
+        y_min, y_max = float(ys.min()), float(ys.max())
+        span_y = max(y_max - y_min, 1.0)
+        row_coords = np.linspace(0.0, float(h - 1), h, dtype=np.float32)[:, None]
+        vert_persp = np.clip((row_coords - y_min) / span_y, 0.0, 1.0)
+        vert_persp = np.broadcast_to(vert_persp, (h, w)).copy()
+    else:
+        vert_persp = np.zeros((h, w), dtype=np.float32)
 
-    # 2. Photometric luminance & local relief cues
+    # 2. Edge-preserving photometric luminance & structural relief cues
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0
-    smooth_gray = cv2.bilateralFilter(gray, d=9, sigmaColor=0.12, sigmaSpace=12)
+    smooth_gray = cv2.bilateralFilter(gray, d=9, sigmaColor=0.14, sigmaSpace=10)
     detail = gray - cv2.GaussianBlur(gray, (15, 15), 0)
 
-    # 3. Combine volumetric profile + subtle shading relief
-    raw_depth = 0.72 * volume_profile + 0.22 * smooth_gray + 0.06 * np.clip(detail + 0.5, 0.0, 1.0)
-    raw_depth = cv2.GaussianBlur(raw_depth.astype(np.float32), (7, 7), 0)
-    raw_depth = raw_depth * mask.astype(np.float32)
-    return raw_depth, "geometric_photometric_relief"
+    # 3. Very short-radius bevel near silhouette edges ONLY (prevents balloon doming)
+    dist = cv2.distanceTransform(mask_u8, cv2.DIST_L2, 5).astype(np.float32)
+    tight_bevel = np.clip(dist / 5.0, 0.0, 1.0)
+    edge_factor = 0.85 + 0.15 * tight_bevel
+
+    raw_depth = (0.45 * vert_persp + 0.42 * smooth_gray + 0.13 * np.clip(detail + 0.5, 0.0, 1.0)) * edge_factor
+    # Mask-normalized smoothing so background zeros never crater object boundaries
+    num = cv2.GaussianBlur(raw_depth * mask_f, (7, 7), 0)
+    den = np.maximum(cv2.GaussianBlur(mask_f, (7, 7), 0), 1e-5)
+    raw_depth = (num / den) * mask_f
+    return raw_depth, "structural_photometric_relief"
 
 
 def estimate_depth(
@@ -108,26 +138,27 @@ def estimate_depth(
     Compute normalized [0, 1] foreground depth map and save a visual depth_map.png preview.
     """
     rgb = rgba[:, :, :3]
-    depth_result = _estimate_neural_depth(rgb) if prefer_neural else None
+    depth_result = _estimate_neural_depth(rgba, mask) if prefer_neural else None
     if depth_result is None:
         depth, method = _estimate_geometric_depth(rgb, mask)
     else:
         depth, method = depth_result
 
-    # Mask & normalize inside foreground
+    # Mask & normalize inside foreground without bleeding background zeros into borders
     fg_vals = depth[mask]
     if fg_vals.size > 0:
         d_min = float(np.percentile(fg_vals, 2))
         d_max = float(np.percentile(fg_vals, 98))
         span = max(d_max - d_min, 1e-5)
         norm = np.clip((depth - d_min) / span, 0.0, 1.0)
-        # Keep slight baseline thickness across interior so silhouette edges aren't razor-zero
-        norm = np.where(mask, 0.12 + 0.88 * norm, 0.0).astype(np.float32)
+        norm = np.where(mask, 0.16 + 0.84 * norm, 0.0).astype(np.float32)
     else:
         norm = np.zeros_like(depth, dtype=np.float32)
 
-    # Smooth edges within mask
-    norm = cv2.GaussianBlur(norm, (5, 5), 0) * mask.astype(np.float32)
+    mask_f = mask.astype(np.float32)
+    norm_num = cv2.GaussianBlur(norm * mask_f, (5, 5), 0)
+    norm_den = np.maximum(cv2.GaussianBlur(mask_f, (5, 5), 0), 1e-5)
+    norm = (norm_num / norm_den) * mask_f
 
     # Save visual depth preview (Ink Navy background + Coral/Pearl intensity ramp)
     depth_u8 = np.clip(norm * 255.0, 0, 255).astype(np.uint8)

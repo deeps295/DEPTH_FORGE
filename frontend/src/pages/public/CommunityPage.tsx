@@ -32,7 +32,7 @@ export const CommunityPage: React.FC = () => {
             {
               icon: Compass,
               title: "Open Formats",
-              desc: "Every generated mesh exports cleanly to GLB, OBJ, and STL so you can continue in Blender, Three.js, or 3D slicers.",
+              desc: "Every generated mesh exports cleanly to GLB, OBJ, and STL so you can continue in Blender, web viewers, or 3D slicers.",
             },
             {
               icon: BookOpen,

@@ -38,7 +38,7 @@ export const InteractivePlayground: React.FC = () => {
           />
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-ink/65 dark:text-pearl/65">
             <span>Left-drag to rotate • Scroll to zoom • Right-drag to pan</span>
-            <StatusBadge tone="neutral">Sample 3D Reference Geometry</StatusBadge>
+            <StatusBadge tone="neutral">Interactive 3D Preview</StatusBadge>
           </div>
         </div>
 

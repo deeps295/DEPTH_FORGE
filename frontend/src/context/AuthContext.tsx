@@ -267,7 +267,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (error) throw new Error(error.message);
       return "Password reset instructions have been sent to your email.";
     }
-    return "Local Preview Auth Mode is active (Supabase not configured). Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to send real password reset emails.";
+    return "Email password recovery requires an active cloud authentication connection.";
   }, []);
 
   const updateProfile = useCallback(

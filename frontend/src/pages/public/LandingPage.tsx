@@ -75,9 +75,9 @@ const BENTO_FEATURES = [
   },
   {
     title: "Cloud Storage",
-    description: "Supabase Storage bucket integration for source uploads and exported meshes.",
+    description: "Secure personal cloud library for your uploaded images and 3D models.",
     icon: Cloud,
-    status: "Configurable",
+    status: "Available",
     span: "",
   },
   {
@@ -118,7 +118,7 @@ const HOW_IT_WORKS_STEPS = [
   {
     step: "STEP 04",
     title: "Explore and Export",
-    description: "Inspect every angle in Three.js, save to your workspace, and export GLB, OBJ, or STL.",
+    description: "Inspect every angle in interactive 3D, save to your workspace, and export GLB, OBJ, or STL.",
     icon: Download,
   },
 ];
@@ -261,13 +261,13 @@ export const LandingPage: React.FC = () => {
           <GlassCard hoverable={false} className="p-8 sm:p-10 text-center">
             <StatusBadge tone="navy" className="mb-4">
               <ShieldCheck className="w-3.5 h-3.5 text-coral" />
-              TRANSPARENT RECONSTRUCTION PIPELINE
+              CREATIVE 3D PIPELINE
             </StatusBadge>
             <h2 className="text-2xl sm:text-3xl font-bold text-ink dark:text-pearl">
               Built for the Next Generation of Creators.
             </h2>
             <p className="mt-3 text-sm sm:text-base text-ink/70 dark:text-pearl/70 max-w-2xl mx-auto leading-relaxed">
-              DepthForge pairs automated background segmentation, monocular depth reconstruction, and Trimesh geometry export with an intuitive Three.js studio — empowering students, product designers, and makers to turn real photos into inspectable 3D assets without specialized modeling tools.
+              DepthForge pairs automated background segmentation, spatial depth reconstruction, and 3D mesh export with an intuitive viewer — empowering students, product designers, and makers to turn real photos into inspectable 3D assets.
             </p>
           </GlassCard>
         </RevealOnScroll>
@@ -509,13 +509,13 @@ export const LandingPage: React.FC = () => {
             </div>
             <ol className="space-y-3 text-sm text-ink/80 dark:text-pearl/80">
               <li className="p-3 rounded-2xl bg-pearl-200/70 dark:bg-ink-800/70">
-                <strong>1. Upload & Preprocess:</strong> Drop any JPG/PNG object image. DepthForge removes the background and centers the subject.
+                <strong>1. Upload & Prepare:</strong> Drop any JPG/PNG object image. DepthForge removes the background and centers the subject.
               </li>
               <li className="p-3 rounded-2xl bg-pearl-200/70 dark:bg-ink-800/70">
-                <strong>2. Depth & Mesh Synthesis:</strong> Our backend estimates normalized spatial depth and builds a watertight vertex-colored 3D mesh.
+                <strong>2. Depth & Mesh Synthesis:</strong> DepthForge estimates spatial depth and builds a solid, colour-preserved 3D mesh.
               </li>
               <li className="p-3 rounded-2xl bg-pearl-200/70 dark:bg-ink-800/70">
-                <strong>3. Inspect & Export:</strong> Orbit your real generated model in Three.js and download GLB, OBJ, or STL.
+                <strong>3. Inspect & Export:</strong> Orbit your 3D model interactively and download GLB, OBJ, or STL.
               </li>
             </ol>
             <div className="mt-6 flex justify-end gap-3">

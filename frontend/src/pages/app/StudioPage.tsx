@@ -170,7 +170,7 @@ export const StudioPage: React.FC = () => {
     } catch (err: any) {
       setError(
         err?.response?.data?.detail ||
-          "Could not reach preprocessing backend. Verify FastAPI is running on port 8000."
+          "Unable to reach the image preparation service right now. Please try again."
       );
     } finally {
       setPreprocessing(false);
@@ -258,7 +258,7 @@ export const StudioPage: React.FC = () => {
       setError(
         err?.response?.data?.detail ||
           err?.message ||
-          "3D generation failed. Make sure FastAPI is running on port 8000."
+          "3D generation could not be completed. Please try again shortly."
       );
     } finally {
       setGenerating(false);

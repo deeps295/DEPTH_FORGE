@@ -18,12 +18,12 @@ export const AboutPage: React.FC = () => {
         </div>
 
         <GlassCard hoverable={false} className="p-8 space-y-4">
-          <h2 className="text-xl font-bold text-ink dark:text-pearl">Our Architecture Philosophy</h2>
+          <h2 className="text-xl font-bold text-ink dark:text-pearl">Built for Effortless 3D Creation</h2>
           <p className="text-sm text-ink/75 dark:text-pearl/75 leading-relaxed">
-            We separate a responsive React + Three.js creative interface from a dedicated Python FastAPI reconstruction engine. Every upload undergoes real foreground segmentation, depth estimation, and watertight Trimesh conversion into industry-standard GLB, OBJ, and STL files.
+            DepthForge combines real-time 3D viewport rendering with intelligent subject isolation, spatial depth recovery, and instant conversion into studio-ready GLB, OBJ, and STL files.
           </p>
           <p className="text-sm text-ink/75 dark:text-pearl/75 leading-relaxed">
-            When GPU hardware and TripoSR weights are available, DepthForge routes reconstruction through TripoSR; on CPU-only environments, it transparently runs DepthForge’s Depth-to-Mesh reconstruction pipeline without fabricating outputs.
+            DepthForge automatically isolates subjects from photos, estimates spatial depth, and builds textured 3D geometry ready for interactive inspection and download in GLB, OBJ, and STL formats.
           </p>
         </GlassCard>
       </section>

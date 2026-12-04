@@ -6,13 +6,13 @@ import { StatusBadge } from "../../components/ui/StatusBadge";
 import { MagneticButton } from "../../components/background/MotionPrimitives";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme, type ThemeMode } from "../../context/ThemeContext";
-import { fetchHealth, fetchWorkspaceStats } from "../../lib/api";
+import { fetchWorkspaceStats } from "../../lib/api";
 import {
   loadUserPreferences,
   saveUserPreferences,
   type UserPreferences,
 } from "../../lib/preferences";
-import type { BackendHealth, WorkspaceStats } from "../../types";
+import type { WorkspaceStats } from "../../types";
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return "0 KB";
@@ -33,11 +33,9 @@ export const SettingsPage: React.FC = () => {
   const [prefs, setPrefs] = useState<UserPreferences>(() => loadUserPreferences());
   const [prefsSavedMsg, setPrefsSavedMsg] = useState<string | null>(null);
 
-  const [health, setHealth] = useState<BackendHealth | null>(null);
   const [stats, setStats] = useState<WorkspaceStats | null>(null);
 
   useEffect(() => {
-    fetchHealth().then(setHealth).catch(() => setHealth(null));
     fetchWorkspaceStats(user?.id).then(setStats).catch(() => setStats(null));
   }, [user?.id]);
 
@@ -85,8 +83,8 @@ export const SettingsPage: React.FC = () => {
               <strong>Email:</strong> {user?.email}
             </p>
             <p>
-              <strong>Authentication Mode:</strong>{" "}
-              {isSupabaseReady ? "Supabase Cloud Auth" : "Local Preview Auth (PBKDF2)"}
+              <strong>Account Status:</strong>{" "}
+              {isSupabaseReady ? "Connected" : "Active"}
             </p>
           </div>
           <div className="pt-1 flex flex-wrap items-center gap-3">
@@ -285,13 +283,7 @@ export const SettingsPage: React.FC = () => {
         <GlassCard hoverable={false} className="p-6 space-y-2">
           <h2 className="text-lg font-bold text-ink dark:text-pearl">7. About DepthForge</h2>
           <p className="text-xs text-ink/75 dark:text-pearl/75 leading-relaxed">
-            <strong>DepthForge</strong> — Transform Images Into Dimensions.
-            {health
-              ? ` Backend v${health.version} active (${health.active_default_engine}).`
-              : " Start FastAPI backend on port 8000 for live diagnostics."}
-          </p>
-          <p className="text-[11px] text-ink/55 dark:text-pearl/55">
-            Supports MIT-licensed VAST-AI-Research/TripoSR on CUDA GPUs and CPU-compatible Depth-to-Mesh PBR reconstruction.
+            <strong>DepthForge</strong> — Transform Images Into Dimensions. Turn ordinary images into immersive 3D creations with AI-powered reconstruction.
           </p>
         </GlassCard>
       </div>

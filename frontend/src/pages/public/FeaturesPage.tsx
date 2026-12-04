@@ -27,51 +27,51 @@ const FEATURE_LIST = [
   },
   {
     icon: Cpu,
-    title: "Automated Foreground Segmentation",
+    title: "Automatic Subject Isolation",
     status: "Live",
-    summary: "Extracts subjects cleanly via rembg or adaptive GrabCut segmentation before meshing.",
+    summary: "Cleanly isolates foreground objects from room or studio backgrounds before 3D mesh generation.",
   },
   {
     icon: Sparkles,
     title: "AI Studio Controls",
     status: "Live",
-    summary: "Tune mesh resolution, depth relief scale, background removal, and inspect depth maps.",
+    summary: "Adjust mesh detail presets, depth relief scale, background removal, and inspect 3D structure.",
   },
   {
     icon: Eye,
-    title: "Three.js Inspection Viewport",
+    title: "Interactive 3D Viewport",
     status: "Live",
-    summary: "Orbit, zoom, wireframe toggle, floor grid, and material presets right in the browser.",
+    summary: "Orbit, zoom, toggle wireframe and floor grid, and compare original colours right in your browser.",
   },
   {
     icon: Download,
     title: "GLB, OBJ & STL Export",
     status: "Live",
-    summary: "Download web-ready GLB, DCC-compatible OBJ, and 3D-printing-ready STL files.",
+    summary: "Download textured GLB assets, standard OBJ meshes, and 3D-printing-ready STL files.",
   },
   {
     icon: FolderKanban,
     title: "Workspace & History",
     status: "Live",
-    summary: "Save generated models as projects, track execution metrics, and reopen anytime.",
+    summary: "Save generated models as projects, track run history, and reopen or export anytime.",
   },
   {
     icon: Cloud,
-    title: "Supabase Cloud Sync",
-    status: "Configurable",
-    summary: "PostgreSQL metadata, Row Level Security, and Storage buckets when Supabase keys are set.",
+    title: "Private Cloud Storage",
+    status: "Live",
+    summary: "Secure per-user workspaces, project isolation, and private download links.",
   },
   {
     icon: Layers,
-    title: "TripoSR GPU Acceleration",
+    title: "TripoSR Neural Engine",
     status: "Optional GPU",
-    summary: "Built-in TripoSR adapter activates automatically when CUDA GPU and weights are configured.",
+    summary: "Dedicated GPU neural reconstruction support when connected to an accelerated GPU server.",
   },
   {
     icon: Smartphone,
     title: "AR Spatial Preview",
     status: "Upcoming",
-    summary: "View reconstructed objects in augmented reality via WebXR / USDZ export.",
+    summary: "View reconstructed objects in augmented reality via mobile spatial formats.",
   },
   {
     icon: Users,
@@ -93,7 +93,7 @@ export const FeaturesPage: React.FC = () => {
             Built to turn everyday images into usable <span className="text-coral">3D assets.</span>
           </h1>
           <p className="text-base sm:text-lg text-ink/70 dark:text-pearl/70 leading-relaxed">
-            Every core feature below is wired directly to our FastAPI reconstruction pipeline and Three.js viewport, with upcoming capabilities clearly marked.
+            Explore the 3D creation workflow, interactive inspection tools, and export formats built right into your workspace.
           </p>
         </RevealOnScroll>
 

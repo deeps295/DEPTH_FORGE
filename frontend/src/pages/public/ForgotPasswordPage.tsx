@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Mail } from "lucide-react";
-import { PublicLayout } from "../../components/layout/PublicLayout";
+import { AuthLayout } from "../../components/layout/AuthLayout";
 import { GlassCard } from "../../components/ui/GlassCard";
 import { MagneticButton } from "../../components/background/MotionPrimitives";
 import { useAuth } from "../../context/AuthContext";
@@ -33,8 +33,8 @@ export const ForgotPasswordPage: React.FC = () => {
   };
 
   return (
-    <PublicLayout>
-      <section className="max-w-md mx-auto px-4 py-16">
+    <AuthLayout>
+      <section className="max-w-md w-full mx-auto">
         <GlassCard hoverable={false} className="p-7 sm:p-9 space-y-5">
           <div className="space-y-1.5">
             <h1 className="text-2xl font-extrabold text-ink dark:text-pearl">
@@ -82,6 +82,6 @@ export const ForgotPasswordPage: React.FC = () => {
           </Link>
         </GlassCard>
       </section>
-    </PublicLayout>
+    </AuthLayout>
   );
 };

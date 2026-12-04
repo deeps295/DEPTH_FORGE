@@ -220,7 +220,7 @@ export const StudioViewerPanel: React.FC<StudioViewerPanelProps> = ({
                 Reconstructing 3D Geometry...
               </p>
               <p className="text-xs text-ink/65 dark:text-pearl/65 max-w-sm">
-                {stageText || "Running foreground segmentation, depth estimation, and Trimesh export."}
+                {stageText || "Isolating foreground object, estimating spatial depth, and building 3D geometry."}
               </p>
             </div>
           ) : viewTab === "compare" && result ? (
@@ -286,8 +286,8 @@ export const StudioViewerPanel: React.FC<StudioViewerPanelProps> = ({
               </h3>
               <p className="text-xs text-ink/65 dark:text-pearl/65 max-w-md leading-relaxed">
                 {hasImage
-                  ? "Your uploaded object will be segmented, reconstructed into a watertight 3D mesh with original colours preserved, and loaded directly into this Three.js viewport."
-                  : "DepthForge preserves your original upload while preparing a clean foreground mask and spatial depth reconstruction."}
+                  ? "Your uploaded object will be segmented, reconstructed into a textured 3D mesh with original colours preserved, and loaded directly into this interactive viewport."
+                  : "DepthForge preserves your original upload while preparing a clean foreground cutout and spatial depth reconstruction."}
               </p>
             </div>
           )}
@@ -296,11 +296,6 @@ export const StudioViewerPanel: React.FC<StudioViewerPanelProps> = ({
         {/* Footer Hint */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink/60 dark:text-pearl/60">
           <span>Drag to orbit • Scroll to zoom • Right-drag to pan</span>
-          {result && (
-            <span>
-              Active Mode: <strong>{texturedView ? "Textured / Original Colours" : "Clay Matte"}</strong>
-            </span>
-          )}
         </div>
       </GlassCard>
     </div>

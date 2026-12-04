@@ -38,7 +38,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   onToggleCollapse,
   onNavigate,
 }) => {
-  const { user, logout, isSupabaseReady } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -157,9 +157,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
               </p>
               <p className="text-[11px] text-ink/60 dark:text-pearl/60 truncate">
                 {user?.email}
-              </p>
-              <p className="text-[10px] font-semibold text-coral">
-                {isSupabaseReady ? "Cloud Account" : "Preview Account"}
               </p>
             </div>
           )}

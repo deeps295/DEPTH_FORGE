@@ -137,7 +137,7 @@ export const AppGalleryPage: React.FC = () => {
         {/* Licensed Sample Reference Assets */}
         <div className="space-y-3">
           <h2 className="text-xs font-bold uppercase tracking-wider text-ink/65 dark:text-pearl/65">
-            Sample Reference Models ({filteredSamples.length})
+            Sample Models ({filteredSamples.length})
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredSamples.map((sample) => (
@@ -152,7 +152,7 @@ export const AppGalleryPage: React.FC = () => {
                   <h3 className="text-sm font-bold text-ink dark:text-pearl truncate">
                     {sample.title}
                   </h3>
-                  <StatusBadge tone="neutral">Sample Asset</StatusBadge>
+                  <StatusBadge tone="neutral">Sample</StatusBadge>
                 </div>
                 <div className="flex items-center justify-between text-xs text-ink/60 dark:text-pearl/60">
                   <span>{sample.category}</span>
@@ -178,8 +178,8 @@ export const AppGalleryPage: React.FC = () => {
               <div>
                 <StatusBadge tone={previewItem.kind === "generated" ? "coral" : "neutral"}>
                   {previewItem.kind === "generated"
-                    ? "User-Generated 3D Reconstruction"
-                    : "MIT Sample Reference Asset"}
+                    ? "Your 3D Model"
+                    : "Sample Model"}
                 </StatusBadge>
                 <h3 className="text-xl font-bold text-ink dark:text-pearl mt-2">
                   {previewItem.kind === "generated"
@@ -228,7 +228,7 @@ export const AppGalleryPage: React.FC = () => {
                   heightClass="h-[380px]"
                 />
                 <p className="text-xs text-ink/70 dark:text-pearl/70">
-                  {previewItem.sample.description} (Procedural Three.js asset licensed under MIT).
+                  {previewItem.sample.description}
                 </p>
               </>
             )}

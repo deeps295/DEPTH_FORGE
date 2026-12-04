@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib.metadata
+import importlib.util
 import logging
 import threading
 from typing import Any, Dict, Optional, Tuple
@@ -12,40 +14,41 @@ _MODEL_LOCK = threading.Lock()
 _CACHED_MODEL: Any = None
 _CACHED_DEVICE: Optional[str] = None
 _CACHED_MODEL_ID: Optional[str] = None
+_CACHED_ENV_STATUS: Optional[Dict[str, Any]] = None
 
 
 def inspect_triposr_environment() -> Dict[str, Any]:
     """
-    Inspect Python/PyTorch/CUDA and TripoSR (`tsr`) availability without loading weights.
+    Inspect Python/PyTorch/CUDA and TripoSR (`tsr`) availability without slow cold imports or loading weights.
     """
+    global _CACHED_ENV_STATUS
+    if _CACHED_ENV_STATUS is not None and _CACHED_MODEL is None:
+        return dict(_CACHED_ENV_STATUS)
+
+    has_torch_spec = importlib.util.find_spec("torch") is not None
+    has_tsr = importlib.util.find_spec("tsr") is not None
+    has_xatlas = importlib.util.find_spec("xatlas") is not None
+
     has_torch = False
     has_cuda = False
-    has_tsr = False
-    has_xatlas = False
     torch_version = None
 
-    try:
-        import torch
+    if has_torch_spec:
+        try:
+            torch_version = importlib.metadata.version("torch")
+            has_torch = True
+        except Exception:
+            has_torch = False
 
-        has_torch = True
-        torch_version = getattr(torch, "__version__", None)
-        has_cuda = bool(torch.cuda.is_available())
-    except Exception:
-        pass
+    # Only import full PyTorch runtime if TripoSR (`tsr`) is actually installed too
+    if has_torch and has_tsr:
+        try:
+            import torch
 
-    try:
-        import tsr  # type: ignore  # noqa: F401
-
-        has_tsr = True
-    except Exception:
-        pass
-
-    try:
-        import xatlas  # type: ignore  # noqa: F401
-
-        has_xatlas = True
-    except Exception:
-        pass
+            torch_version = getattr(torch, "__version__", torch_version)
+            has_cuda = bool(torch.cuda.is_available())
+        except Exception:
+            has_torch = False
 
     available = has_torch and has_tsr
     if available and has_cuda:
@@ -67,7 +70,7 @@ def inspect_triposr_environment() -> Dict[str, Any]:
             "See docs/CLOUD_GPU_TRIPOSR_SETUP.md for installation instructions."
         )
 
-    return {
+    _CACHED_ENV_STATUS = {
         "id": "triposr",
         "name": "TripoSR Neural Reconstruction",
         "available": available,
@@ -78,6 +81,7 @@ def inspect_triposr_environment() -> Dict[str, Any]:
         "loaded_in_memory": _CACHED_MODEL is not None,
         "notes": notes,
     }
+    return dict(_CACHED_ENV_STATUS)
 
 
 def load_triposr_model(
