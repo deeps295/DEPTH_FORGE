@@ -232,6 +232,28 @@ class LoginRateLimitRequest(BaseModel):
         return _validate_safe_text(v).lower()
 
 
+class RegisterRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+    email: str = Field(..., min_length=3, max_length=160)
+    password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("full_name")
+    @classmethod
+    def sanitize_full_name(cls, v: str) -> str:
+        cleaned = _validate_safe_text(v)
+        if len(cleaned) < 2:
+            raise ValueError("Please enter your full name (at least 2 characters).")
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def validate_register_email(cls, v: str) -> str:
+        cleaned = _validate_safe_text(v).lower()
+        if not _EMAIL_RE.match(cleaned):
+            raise ValueError("Please provide a valid email address.")
+        return cleaned
+
+
 class FeedbackResponse(BaseModel):
     id: str
     status: str

@@ -253,6 +253,11 @@ export const StudioPage: React.FC = () => {
         userId: user?.id,
       });
       clearTimeout(timer);
+      if (!res || !res.glb_url) {
+        throw new Error(
+          "No 3D model URL returned. Close any older server on port 8000 and run the AG_DEPTHFORGE backend."
+        );
+      }
       setResult(res);
     } catch (err: any) {
       setError(
@@ -398,6 +403,14 @@ export const StudioPage: React.FC = () => {
         </div>
 
         {/* 10.5 Bottom Action Bar */}
+        {error && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-coral/40 bg-coral/10 px-4 py-2.5 text-xs font-medium text-coral"
+          >
+            {error}
+          </div>
+        )}
         <div className="glass-panel rounded-[22px] p-4 flex flex-wrap items-center justify-between gap-3 sticky bottom-4 z-20 shadow-glass">
           <div className="flex flex-wrap items-center gap-2.5">
             <MagneticButton

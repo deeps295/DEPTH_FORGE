@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Eye, EyeOff, Lock, Mail, User, ArrowRight, CheckCircle2 } from "lucide-react";
+import { Eye, EyeOff, Lock, Mail, User, ArrowRight } from "lucide-react";
 import { AuthLayout } from "../../components/layout/AuthLayout";
 import { GlassCard } from "../../components/ui/GlassCard";
 import { MagneticButton } from "../../components/background/MotionPrimitives";
@@ -28,7 +28,6 @@ export const SignupPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [verificationNotice, setVerificationNotice] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -65,12 +64,8 @@ export const SignupPage: React.FC = () => {
 
     setSubmitting(true);
     try {
-      const { needsVerification } = await signup(fullName, email, password);
-      if (needsVerification) {
-        setVerificationNotice(true);
-      } else {
-        navigate("/app", { replace: true });
-      }
+      await signup(fullName, email, password);
+      navigate("/app", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create account.");
     } finally {
@@ -91,24 +86,7 @@ export const SignupPage: React.FC = () => {
             </p>
           </div>
 
-          {verificationNotice ? (
-            <div className="rounded-2xl border border-ink/12 dark:border-pearl/15 bg-pearl-200/70 dark:bg-ink-800/70 p-5 text-center space-y-3">
-              <CheckCircle2 className="w-8 h-8 text-coral mx-auto" />
-              <h2 className="text-base font-bold text-ink dark:text-pearl">
-                Check your email
-              </h2>
-              <p className="text-xs text-ink/70 dark:text-pearl/70">
-                We sent a confirmation link to <strong>{email}</strong>. Confirm your email and then sign in.
-              </p>
-              <Link
-                to="/login"
-                className="inline-block text-xs font-semibold text-coral hover:underline"
-              >
-                Go to Sign In
-              </Link>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4">
               {error && (
                 <div
                   role="alert"
@@ -239,7 +217,6 @@ export const SignupPage: React.FC = () => {
                 {!submitting && <ArrowRight className="w-4 h-4" />}
               </MagneticButton>
             </form>
-          )}
 
           <p className="text-center text-xs text-ink/65 dark:text-pearl/65">
             Already have an account?{" "}

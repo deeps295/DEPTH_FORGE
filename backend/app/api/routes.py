@@ -31,6 +31,7 @@ from app.schemas import (
     ProjectCreateRequest,
     ProjectRecord,
     ProjectUpdateRequest,
+    RegisterRequest,
     UploadResponse,
     WorkspaceStats,
 )
@@ -171,6 +172,65 @@ def login_rate_limit_gate(
     # action == "check": enforce global IP ceiling without consuming a failure strike
     enforce_rate_limit(request, "login-ip-check", max_attempts * 4, window)
     return ApiResponse(success=True, message="Login attempt allowed", data={"allowed": True})
+
+
+@router.post("/auth/register", response_model=ApiResponse[dict], status_code=201)
+async def register_without_email_verification(
+    request: Request,
+    payload: RegisterRequest,
+) -> ApiResponse[dict]:
+    """Create a confirmed Supabase account server-side so sign-up needs no email verification link."""
+    import httpx
+
+    enforce_rate_limit(request, "register", 10, 300)
+    supabase_url = settings.supabase_url.strip().rstrip("/")
+    service_role = settings.supabase_service_role_key.strip()
+    if not supabase_url or not service_role:
+        raise HTTPException(
+            status_code=501,
+            detail="Direct account provisioning is not configured on this server.",
+        )
+
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            res = await client.post(
+                f"{supabase_url}/auth/v1/admin/users",
+                headers={
+                    "apikey": service_role,
+                    "Authorization": f"Bearer {service_role}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "email": payload.email,
+                    "password": payload.password,
+                    "email_confirm": True,
+                    "user_metadata": {"full_name": payload.full_name},
+                },
+            )
+    except Exception as exc:
+        logger.warning("Supabase admin registration request failed: %s", exc)
+        raise HTTPException(status_code=503, detail="Authentication service temporarily unavailable.") from None
+
+    if res.status_code in (200, 201):
+        return ApiResponse(
+            success=True,
+            message="Account created",
+            data={"created": True, "auto_confirmed": True},
+        )
+
+    body_text = ""
+    try:
+        body_json = res.json()
+        body_text = str(body_json.get("msg") or body_json.get("message") or body_json.get("error_description") or "")
+    except Exception:
+        body_text = res.text or ""
+
+    lowered = body_text.lower()
+    if res.status_code == 422 or "already" in lowered or "exists" in lowered or "registered" in lowered:
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    logger.warning("Supabase admin registration rejected (%s): %s", res.status_code, body_text[:200])
+    raise HTTPException(status_code=400, detail="Unable to create account. Please verify your details.")
 
 
 @router.post("/upload", response_model=ApiResponse[UploadResponse])

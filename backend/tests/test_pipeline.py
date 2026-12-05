@@ -14,7 +14,13 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
 os.environ["DEPTHFORGE_STORAGE_DIR"] = str(BACKEND_DIR / "storage_test")
 
+from app.config import settings  # noqa: E402
 from main import app  # noqa: E402
+
+# Keep local test suite deterministic regardless of developer .env Supabase keys
+settings.supabase_url = ""
+settings.supabase_anon_key = ""
+settings.supabase_service_role_key = ""
 
 
 async def _request(method: str, url: str, **kwargs) -> httpx.Response:

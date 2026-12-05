@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import axios from "axios";
-import { loginRateLimitGate } from "../lib/api";
+import { apiClient, loginRateLimitGate } from "../lib/api";
 import { isSupabaseConfigured, supabase } from "../lib/supabase";
 import type { UserProfile } from "../types";
 
@@ -212,14 +212,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const cleanName = fullName.trim();
 
     if (isSupabaseConfigured && supabase) {
+      // Provision confirmed account via backend first so no email confirmation step blocks sign-in.
+      try {
+        await apiClient.post("/api/auth/register", {
+          full_name: cleanName,
+          email: cleanEmail,
+          password,
+        });
+        const { error: loginErr } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password,
+        });
+        if (loginErr) throw new Error(loginErr.message);
+        return { needsVerification: false };
+      } catch (regErr) {
+        if (axios.isAxiosError(regErr)) {
+          const status = regErr.response?.status;
+          const detail = (regErr.response?.data as { detail?: string; message?: string })?.detail
+            || (regErr.response?.data as { message?: string })?.message;
+          if (status === 409 || status === 400 || status === 422) {
+            throw new Error(detail || "Unable to create account.");
+          }
+        } else if (regErr instanceof Error) {
+          throw regErr;
+        }
+      }
+
+      // Fallback to direct Supabase signup if backend auto-confirm endpoint is unavailable
       const { data, error } = await supabase.auth.signUp({
         email: cleanEmail,
         password,
         options: { data: { full_name: cleanName } },
       });
       if (error) throw new Error(error.message);
-      const needsVerification = Boolean(data.user && !data.session);
-      return { needsVerification };
+      if (!data.session) {
+        throw new Error(
+          "Account created, but email confirmation is still enabled in Supabase Auth settings. Turn off 'Confirm email' in Supabase Authentication -> Providers -> Email, then sign in."
+        );
+      }
+      return { needsVerification: false };
     }
 
     const accounts = loadLocalAccounts();

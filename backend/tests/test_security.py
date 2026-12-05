@@ -16,6 +16,10 @@ os.environ["DEPTHFORGE_STORAGE_DIR"] = str(BACKEND_DIR / "storage_test")
 from app.config import settings  # noqa: E402
 from main import app  # noqa: E402
 
+settings.supabase_url = ""
+settings.supabase_anon_key = ""
+settings.supabase_service_role_key = ""
+
 
 async def _req(method: str, url: str, **kwargs) -> httpx.Response:
     transport = httpx.ASGITransport(app=app)
