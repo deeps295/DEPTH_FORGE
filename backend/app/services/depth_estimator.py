@@ -92,40 +92,40 @@ def _estimate_neural_depth(rgba: np.ndarray, mask: np.ndarray) -> Optional[Tuple
 
 def _estimate_geometric_depth(rgb: np.ndarray, mask: np.ndarray) -> Tuple[np.ndarray, str]:
     """
-    Estimate crisp structural object relief using perspective elevation,
-    edge-preserving luminance shading, and tight structural edge beveling (no balloon inflation).
+    Estimate smooth, rigid-plane-preserving structural relief without bright/dark wood striping noise.
     """
     h, w = mask.shape
     mask_u8 = mask.astype(np.uint8) * 255
     mask_f = mask.astype(np.float32)
 
-    # 1. Foreground-relative vertical perspective ramp (lower foreground sits naturally closer to viewer)
+    # 1. Foreground-relative vertical perspective ramp (lower foreground sits closer to camera)
     ys, _ = np.where(mask)
     if ys.size > 0:
         y_min, y_max = float(ys.min()), float(ys.max())
         span_y = max(y_max - y_min, 1.0)
         row_coords = np.linspace(0.0, float(h - 1), h, dtype=np.float32)[:, None]
         vert_persp = np.clip((row_coords - y_min) / span_y, 0.0, 1.0)
-        vert_persp = np.broadcast_to(vert_persp, (h, w)).copy()
+        # Mild curved depth bow around mid-lower subject (e.g. chair seat lip juts slightly closer than floor tips)
+        seat_curve = np.sin(np.pi * np.clip(vert_persp * 0.92, 0.0, 1.0)) * 0.16
+        persp_profile = np.broadcast_to(vert_persp * 0.84 + seat_curve, (h, w)).copy()
     else:
-        vert_persp = np.zeros((h, w), dtype=np.float32)
+        persp_profile = np.zeros((h, w), dtype=np.float32)
 
-    # 2. Edge-preserving photometric luminance & structural relief cues
+    # 2. Large-radius edge-preserving luminance shading (suppresses wood grain/stripes so flat bars stay flat)
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0
-    smooth_gray = cv2.bilateralFilter(gray, d=9, sigmaColor=0.14, sigmaSpace=10)
-    detail = gray - cv2.GaussianBlur(gray, (15, 15), 0)
+    broad_shading = cv2.bilateralFilter(gray, d=15, sigmaColor=0.22, sigmaSpace=26)
 
-    # 3. Very short-radius bevel near silhouette edges ONLY (prevents balloon doming)
+    # 3. Micro bevel at silhouette edges only
     dist = cv2.distanceTransform(mask_u8, cv2.DIST_L2, 5).astype(np.float32)
-    tight_bevel = np.clip(dist / 5.0, 0.0, 1.0)
-    edge_factor = 0.85 + 0.15 * tight_bevel
+    tight_bevel = np.clip(dist / 4.0, 0.0, 1.0)
+    edge_factor = 0.90 + 0.10 * tight_bevel
 
-    raw_depth = (0.45 * vert_persp + 0.42 * smooth_gray + 0.13 * np.clip(detail + 0.5, 0.0, 1.0)) * edge_factor
-    # Mask-normalized smoothing so background zeros never crater object boundaries
-    num = cv2.GaussianBlur(raw_depth * mask_f, (7, 7), 0)
-    den = np.maximum(cv2.GaussianBlur(mask_f, (7, 7), 0), 1e-5)
+    raw_depth = (0.76 * persp_profile + 0.24 * broad_shading) * edge_factor
+    # Strong mask-normalized spatial smoothing inside object keeps planar bars rigid and unwrinkled
+    num = cv2.GaussianBlur(raw_depth * mask_f, (13, 13), 0)
+    den = np.maximum(cv2.GaussianBlur(mask_f, (13, 13), 0), 1e-5)
     raw_depth = (num / den) * mask_f
-    return raw_depth, "structural_photometric_relief"
+    return raw_depth, "structural_planar_relief"
 
 
 def estimate_depth(

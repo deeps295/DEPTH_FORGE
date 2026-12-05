@@ -104,9 +104,14 @@ def build_3d_mesh_from_depth(
     output_dir.mkdir(parents=True, exist_ok=True)
     res = max(48, min(240, int(grid_resolution)))
 
-    # Resample RGBA, mask, and depth to mesh grid resolution
+    # Resample RGBA, continuous alpha mask, and depth cleanly (anti-aliased area downsampling preserves thin struts)
     rgba_grid = cv2.resize(rgba, (res, res), interpolation=cv2.INTER_AREA)
-    mask_grid = cv2.resize(mask.astype(np.uint8), (res, res), interpolation=cv2.INTER_NEAREST) > 0
+    alpha_eff = np.minimum(rgba[:, :, 3].astype(np.float32), mask.astype(np.float32) * 255.0)
+    alpha_grid = cv2.resize(alpha_eff, (res, res), interpolation=cv2.INTER_AREA)
+    alpha_grid = cv2.GaussianBlur(alpha_grid, (3, 3), 0)
+    mask_grid = alpha_grid >= 88.0
+    if not np.any(mask_grid):
+        mask_grid = alpha_grid >= 32.0
     depth_grid = cv2.resize(depth_map.astype(np.float32), (res, res), interpolation=cv2.INTER_LINEAR)
 
     # Ensure at least a small centered region if mask ended up empty
@@ -117,36 +122,39 @@ def build_3d_mesh_from_depth(
         mask_grid = (xx - c) ** 2 + (yy - c) ** 2 <= r ** 2
         depth_grid = np.where(mask_grid, 0.5, 0.0).astype(np.float32)
 
-    # Mask-normalized smoothing prevents background zeros from eroding crisp silhouettes
+    # Edge-preserving depth propagation to 4th-corner rim vertices so boundaries never drop to 0
     mask_f = mask_grid.astype(np.float32)
-    depth_num = cv2.GaussianBlur(depth_grid * mask_f, (3, 3), 0)
-    depth_den = np.maximum(cv2.GaussianBlur(mask_f, (3, 3), 0), 1e-5)
-    depth_grid = (depth_num / depth_den) * mask_f
+    depth_num = cv2.GaussianBlur(depth_grid * mask_f, (5, 5), 0)
+    depth_den = cv2.GaussianBlur(mask_f, (5, 5), 0)
+    valid_d = depth_den > 1e-4
+    depth_grid = np.where(valid_d, depth_num / np.maximum(depth_den, 1e-4), depth_grid)
+    depth_grid = np.where(mask_grid, depth_grid, cv2.GaussianBlur(depth_grid, (3, 3), 0))
 
-    # Tight structural bevel (only 1-3 border grid cells chamfer slightly; no balloon doming)
+    # Subtle 1-cell border bevel only (no balloon inflation)
     dist = cv2.distanceTransform(mask_grid.astype(np.uint8) * 255, cv2.DIST_L2, 5).astype(np.float32)
-    edge_bevel = np.clip(dist / 2.8, 0.0, 1.0)
+    edge_bevel = np.clip(dist / 2.2, 0.0, 1.0)
 
     # Normalized XY coordinates in [-1, 1] (flip Y so image top is +Y in 3D space)
     xs = np.linspace(-1.0, 1.0, res, dtype=np.float32)
     ys = np.linspace(1.0, -1.0, res, dtype=np.float32)
     grid_x, grid_y = np.meshgrid(xs, ys)
 
-    # True 3D sculpted shell with coherent extruded structural thickness (eliminates balloon silhouette)
-    front_z = depth_grid * depth_scale * (0.90 + 0.10 * edge_bevel)
-    base_thickness = max(0.08, 0.30 * float(depth_scale))
-    thickness = base_thickness * (0.74 + 0.26 * edge_bevel)
+    # Rigid-plane-friendly sculpted shell with crisp structural thickness
+    front_z = depth_grid * depth_scale * (0.94 + 0.06 * edge_bevel)
+    base_thickness = max(0.08, 0.28 * float(depth_scale))
+    thickness = base_thickness * (0.86 + 0.14 * edge_bevel)
     back_z = front_z - thickness
 
-    # Identify active foreground quads
-    quad_mask = (
-        mask_grid[:-1, :-1]
-        & mask_grid[:-1, 1:]
-        & mask_grid[1:, :-1]
-        & mask_grid[1:, 1:]
+    # Include any quad with >= 3 foreground corners so thin slats/legs never snap into detached fragments
+    corners_sum = (
+        mask_grid[:-1, :-1].astype(np.int32)
+        + mask_grid[:-1, 1:].astype(np.int32)
+        + mask_grid[1:, :-1].astype(np.int32)
+        + mask_grid[1:, 1:].astype(np.int32)
     )
+    quad_mask = corners_sum >= 3
     if not np.any(quad_mask):
-        quad_mask = mask_grid[:-1, :-1] | mask_grid[:-1, 1:] | mask_grid[1:, :-1] | mask_grid[1:, 1:]
+        quad_mask = corners_sum >= 1
 
     # Determine vertices used by active quads
     used_grid = np.zeros((res, res), dtype=bool)
@@ -165,10 +173,44 @@ def build_3d_mesh_from_depth(
         front_map[r, c] = idx
         back_map[r, c] = n_verts + idx
 
-    vx = grid_x[used_indices[:, 0], used_indices[:, 1]]
-    vy = grid_y[used_indices[:, 0], used_indices[:, 1]]
+    vx = grid_x[used_indices[:, 0], used_indices[:, 1]].copy()
+    vy = grid_y[used_indices[:, 0], used_indices[:, 1]].copy()
     vfz = front_z[used_indices[:, 0], used_indices[:, 1]]
     vbz = back_z[used_indices[:, 0], used_indices[:, 1]]
+
+    # Gentle tangential 2D contour corner beveling (straight edges move 0 px; staircase corners bevel cleanly)
+    interior_quads = (
+        np.pad(quad_mask, ((1, 0), (1, 0)), constant_values=False)
+        & np.pad(quad_mask, ((1, 0), (0, 1)), constant_values=False)
+        & np.pad(quad_mask, ((0, 1), (1, 0)), constant_values=False)
+        & np.pad(quad_mask, ((0, 1), (0, 1)), constant_values=False)
+    )
+    boundary_grid = used_grid & (~interior_quads)
+    bx_grid = grid_x.copy()
+    by_grid = grid_y.copy()
+    step_xy = 2.0 / max(res - 1, 1)
+    for _ in range(max(1, min(2, smooth_iterations))):
+        next_bx = bx_grid.copy()
+        next_by = by_grid.copy()
+        for r, c in np.argwhere(boundary_grid):
+            nbr_x = []
+            nbr_y = []
+            for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                nr, nc = r + dr, c + dc
+                if 0 <= nr < res and 0 <= nc < res and boundary_grid[nr, nc]:
+                    nbr_x.append(bx_grid[nr, nc])
+                    nbr_y.append(by_grid[nr, nc])
+            if len(nbr_x) == 2:
+                mx = 0.5 * (nbr_x[0] + nbr_x[1])
+                my = 0.5 * (nbr_y[0] + nbr_y[1])
+                dx = float(np.clip((mx - bx_grid[r, c]) * 0.42, -0.45 * step_xy, 0.45 * step_xy))
+                dy = float(np.clip((my - by_grid[r, c]) * 0.42, -0.45 * step_xy, 0.45 * step_xy))
+                next_bx[r, c] = bx_grid[r, c] + dx
+                next_by[r, c] = by_grid[r, c] + dy
+        bx_grid = next_bx
+        by_grid = next_by
+    vx = bx_grid[used_indices[:, 0], used_indices[:, 1]]
+    vy = by_grid[used_indices[:, 0], used_indices[:, 1]]
 
     front_verts = np.stack([vx, vy, vfz], axis=1)
     back_verts = np.stack([vx, vy, vbz], axis=1)
@@ -267,10 +309,5 @@ def build_3d_mesh_from_depth(
     mesh.update_faces(mesh.unique_faces())
     mesh.remove_unreferenced_vertices()
 
-    if smooth_iterations > 0 and len(mesh.vertices) > 12:
-        try:
-            trimesh.smoothing.filter_taubin(mesh, lamb=0.45, nu=-0.42, iterations=smooth_iterations)
-        except Exception:
-            pass
-
+    # Note: Keep straight structural edges crisp without Taubin thin-strut shrinking/waving
     return validate_cleanup_and_export_mesh(mesh, output_dir=output_dir, normalize_scale=True)

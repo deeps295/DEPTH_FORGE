@@ -23,6 +23,39 @@ def _has_meaningful_alpha(rgba: np.ndarray) -> bool:
 
 
 _REMBG_SESSION = None
+_REMBG_METHOD_NAME = "rembg_u2net"
+
+
+def _suppress_enclosed_bg_bleed(rgba: np.ndarray) -> np.ndarray:
+    """Clear uncertain semi-transparent pockets (e.g. between chair slats) matching outer background colors."""
+    alpha = rgba[:, :, 3]
+    bg_mask = alpha < 24
+    uncertain = (alpha >= 24) & (alpha < 220)
+    if np.sum(bg_mask) < 64 or not np.any(uncertain):
+        return rgba
+
+    rgb = rgba[:, :, :3]
+    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    bg_samples = lab[bg_mask]
+    if len(bg_samples) > 1500:
+        bg_samples = bg_samples[:: max(1, len(bg_samples) // 1500)]
+
+    try:
+        k = min(3, len(bg_samples))
+        criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 12, 1.0)
+        _, _, centers = cv2.kmeans(bg_samples.astype(np.float32), k, None, criteria, 2, cv2.KMEANS_PP_CENTERS)
+        min_dist = np.min(
+            np.stack([np.linalg.norm(lab - center, axis=2) for center in centers], axis=0),
+            axis=0,
+        )
+        clear_pockets = uncertain & (min_dist < 18.0)
+        if np.any(clear_pockets):
+            out = rgba.copy()
+            out[:, :, 3] = np.where(clear_pockets, 0, alpha)
+            return out
+    except Exception:
+        pass
+    return rgba
 
 
 def _drop_tiny_islands(binary_mask: np.ndarray, min_rel_area: float = 0.008) -> np.ndarray:
@@ -41,25 +74,31 @@ def _drop_tiny_islands(binary_mask: np.ndarray, min_rel_area: float = 0.008) -> 
 
 
 def _segment_with_rembg(pil_img: Image.Image) -> Tuple[np.ndarray, str] | None:
-    """Attempt neural background removal via rembg (cached U2-Net ONNX session)."""
-    global _REMBG_SESSION
+    """Attempt neural background removal via rembg (prefers cached IS-Net for crisp furniture/cutouts)."""
+    global _REMBG_SESSION, _REMBG_METHOD_NAME
     try:
         from rembg import new_session, remove  # type: ignore
 
         if _REMBG_SESSION is None:
-            _REMBG_SESSION = new_session("u2net")
+            rembg_dir = Path.home() / ".rembg" / "models"
+            if (rembg_dir / "isnet-general-use" / "isnet-general-use.onnx").exists():
+                _REMBG_SESSION = new_session("isnet-general-use")
+                _REMBG_METHOD_NAME = "rembg_isnet"
+            else:
+                _REMBG_SESSION = new_session("u2net")
+                _REMBG_METHOD_NAME = "rembg_u2net"
 
         buf = io.BytesIO()
         pil_img.convert("RGB").save(buf, format="PNG")
         out_bytes = remove(buf.getvalue(), session=_REMBG_SESSION)
         out_img = Image.open(io.BytesIO(out_bytes)).convert("RGBA")
-        rgba = np.array(out_img)
-        fg_binary = (rgba[:, :, 3] > 105).astype(np.uint8) * 255
+        rgba = _suppress_enclosed_bg_bleed(np.array(out_img))
+        fg_binary = (rgba[:, :, 3] > 96).astype(np.uint8) * 255
         if np.mean(fg_binary > 0) > 0.02:
             fg_clean = _drop_tiny_islands(fg_binary, min_rel_area=0.01)
             alpha_refined = np.where(fg_clean > 0, rgba[:, :, 3], 0).astype(np.uint8)
             rgba[:, :, 3] = alpha_refined
-            return rgba, "rembg_u2net"
+            return rgba, _REMBG_METHOD_NAME
     except Exception as exc:  # pragma: no cover - optional runtime dependency
         logger.info("rembg unavailable or offline (%s); using OpenCV segmentation fallback.", exc)
     return None

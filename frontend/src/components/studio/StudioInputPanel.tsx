@@ -20,9 +20,9 @@ export const QUALITY_PRESETS: Record<
   QualityPresetId,
   { label: string; gridResolution: number; smoothIterations: number; hint: string }
 > = {
-  draft: { label: "Fast Draft", gridResolution: 96, smoothIterations: 2, hint: "96×96 grid" },
-  balanced: { label: "Balanced", gridResolution: 144, smoothIterations: 4, hint: "144×144 grid" },
-  high: { label: "High Detail", gridResolution: 200, smoothIterations: 6, hint: "200×200 grid" },
+  draft: { label: "Fast Draft", gridResolution: 120, smoothIterations: 1, hint: "120×120 grid" },
+  balanced: { label: "Balanced", gridResolution: 176, smoothIterations: 1, hint: "176×176 grid" },
+  high: { label: "High Detail", gridResolution: 224, smoothIterations: 2, hint: "224×224 grid" },
 };
 
 const CROP_PRESETS: { id: string; label: string; box: CropBox }[] = [
