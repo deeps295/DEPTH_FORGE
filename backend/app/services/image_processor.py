@@ -88,11 +88,15 @@ def _segment_with_rembg(pil_img: Image.Image) -> Tuple[np.ndarray, str] | None:
                 _REMBG_SESSION = new_session("u2net")
                 _REMBG_METHOD_NAME = "rembg_u2net"
 
+        src_rgb = np.array(pil_img.convert("RGB"))
         buf = io.BytesIO()
         pil_img.convert("RGB").save(buf, format="PNG")
         out_bytes = remove(buf.getvalue(), session=_REMBG_SESSION)
         out_img = Image.open(io.BytesIO(out_bytes)).convert("RGBA")
-        rgba = _suppress_enclosed_bg_bleed(np.array(out_img))
+        rgba_raw = np.array(out_img)
+        if rgba_raw.shape[:2] == src_rgb.shape[:2]:
+            rgba_raw[:, :, :3] = src_rgb
+        rgba = _suppress_enclosed_bg_bleed(rgba_raw)
         fg_binary = (rgba[:, :, 3] > 96).astype(np.uint8) * 255
         if np.mean(fg_binary > 0) > 0.02:
             fg_clean = _drop_tiny_islands(fg_binary, min_rel_area=0.01)
@@ -273,28 +277,19 @@ def build_uv_texture_atlas(rgba: np.ndarray, mask: np.ndarray, output_dir: Path)
     - Right 512x512 (u in [0.5, 1.0]): Horizontally mirrored & softly shaded rear color inference.
     """
     rgb = rgba[:, :, :3].copy()
-    # Edge-pad foreground colors into transparent margin using nearest-neighbor distance transform
-    inv_mask = (~mask).astype(np.uint8)
-    if np.any(mask) and np.any(inv_mask):
-        _, labels = cv2.distanceTransformWithLabels(inv_mask, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
-        fg_coords = np.argwhere(mask)
-        # Map each background pixel to nearest foreground pixel color
-        if len(fg_coords) > 0:
-            # Fast morphological dilation passes preserve exact edge colors cleanly
-            padded = rgb.copy()
-            cur_mask = mask.copy()
-            kernel = np.ones((5, 5), np.uint8)
-            for _ in range(10):
-                dilated_mask = cv2.dilate(cur_mask.astype(np.uint8), kernel, iterations=1) > 0
-                new_pixels = dilated_mask & (~cur_mask)
-                if not np.any(new_pixels):
-                    break
-                blurred = cv2.boxFilter(padded, -1, (5, 5), normalize=True)
-                padded[new_pixels] = blurred[new_pixels]
-                cur_mask = dilated_mask
-            front_rgb = padded
-        else:
-            front_rgb = rgb
+    alpha_ch = rgba[:, :, 3]
+    # Sample strictly from solid core foreground pixels (>2px inside, high alpha) so border antialiasing
+    # or background bleed never propagates black/white rings onto 3D side walls
+    if np.any(mask) and np.any(~mask):
+        from scipy.ndimage import distance_transform_edt
+
+        eroded_fg = cv2.erode(mask.astype(np.uint8), np.ones((5, 5), np.uint8), iterations=1) > 0
+        core_fg = eroded_fg & (alpha_ch >= 210)
+        if np.sum(core_fg) < 0.25 * np.sum(mask):
+            core_fg = cv2.erode(mask.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=1) > 0
+        src_mask = core_fg if np.sum(core_fg) >= 16 else mask
+        _, indices = distance_transform_edt(~src_mask, return_indices=True)
+        front_rgb = rgb[indices[0], indices[1]]
     else:
         front_rgb = rgb
 
@@ -393,11 +388,16 @@ def preprocess_image(
     new_w = max(1, int(round(cw * scale)))
     new_h = max(1, int(round(ch * scale)))
 
-    resized = Image.fromarray(cropped, mode="RGBA").resize((new_w, new_h), Image.Resampling.LANCZOS)
+    # Resize RGB and Alpha separately and paste directly without blending against black (0,0,0) canvas
+    resized_rgb = Image.fromarray(cropped[:, :, :3], mode="RGB").resize((new_w, new_h), Image.Resampling.BILINEAR)
+    resized_alpha = Image.fromarray(cropped[:, :, 3], mode="L").resize((new_w, new_h), Image.Resampling.BILINEAR)
+    resized = resized_rgb.convert("RGBA")
+    resized.putalpha(resized_alpha)
+
     canvas = Image.new("RGBA", (target_size, target_size), (0, 0, 0, 0))
     offset_x = (target_size - new_w) // 2
     offset_y = (target_size - new_h) // 2
-    canvas.paste(resized, (offset_x, offset_y), resized)
+    canvas.paste(resized, (offset_x, offset_y))
 
     preprocessed_path = output_dir / "preprocessed.png"
     canvas.save(preprocessed_path, format="PNG")

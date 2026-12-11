@@ -376,9 +376,9 @@ export const StudioInputPanel: React.FC<StudioInputPanelProps> = ({
             <option value="auto">Auto (Best Available)</option>
             <option value="depth_mesh">DepthForge Standard 3D</option>
             {engines.map((eng) =>
-              eng.id === "triposr" ? (
-                <option key={eng.id} value="triposr" disabled={!eng.available}>
-                  TripoSR ({eng.available ? eng.device.toUpperCase() : "GPU Unavailable"})
+              eng.id !== "depth_mesh" ? (
+                <option key={eng.id} value={eng.id} disabled={!eng.available}>
+                  {eng.name} ({eng.available ? eng.device.toUpperCase() : "Setup Required"})
                 </option>
               ) : null
             )}

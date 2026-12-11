@@ -21,7 +21,8 @@ describe("DepthForge Configuration & Assets", () => {
     expect(publicPaths).toContain("/");
     expect(publicPaths).toContain("/features");
     expect(publicPaths).toContain("/gallery");
-    expect(publicPaths).toContain("/pricing");
+    expect(publicPaths).not.toContain("/pricing");
+    expect(publicPaths).toContain("/about");
 
     const appPaths = APP_NAV_LINKS.map((l) => l.to);
     expect(appPaths).toContain("/app");

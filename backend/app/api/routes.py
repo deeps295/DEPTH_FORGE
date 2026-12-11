@@ -121,9 +121,12 @@ def _get_engines_list() -> List[EngineInfo]:
 @router.get("/health", response_model=ApiResponse[HealthResponse])
 def health_check() -> ApiResponse[HealthResponse]:
     engines = _get_engines_list()
-    triposr_engine = engines[0]
-    gpu_available = "cuda" in triposr_engine.device.lower()
-    default_engine = "triposr" if triposr_engine.available else "depth_mesh"
+    preferred = next(
+        (e for e in engines if e.id in {"triposr", "neural_gpu", "cloud_api"} and e.available),
+        None,
+    )
+    gpu_available = any("cuda" in e.device.lower() or "gpu" in e.device.lower() for e in engines if e.available)
+    default_engine = preferred.id if preferred else "depth_mesh"
     payload = HealthResponse(
         status="ok",
         service="DepthForge AI Backend",
@@ -228,6 +231,10 @@ async def register_without_email_verification(
     lowered = body_text.lower()
     if res.status_code == 422 or "already" in lowered or "exists" in lowered or "registered" in lowered:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    if res.status_code in (401, 403) or "invalid api key" in lowered or "not allowed" in lowered:
+        logger.warning("Supabase admin key rejected (%s); falling back to client signup.", res.status_code)
+        raise HTTPException(status_code=501, detail="Direct admin provisioning key unavailable.")
 
     logger.warning("Supabase admin registration rejected (%s): %s", res.status_code, body_text[:200])
     raise HTTPException(status_code=400, detail="Unable to create account. Please verify your details.")
@@ -381,26 +388,33 @@ def _execute_reconstruction_job(
             input_image_url=f"/storage/models/{job_id}/original.png",
         )
 
-        triposr_adapter = get_model_adapter("triposr")
-        triposr_status = triposr_adapter.status()
+        requested_adapter = get_model_adapter(requested_engine)
         note: Optional[str] = None
 
-        if requested_engine == "triposr" and not triposr_status["available"]:
-            raise HTTPException(status_code=422, detail=triposr_status["notes"])
+        if requested_engine in {"triposr", "neural_gpu", "cloud_api"}:
+            eng_status = requested_adapter.status()
+            if not eng_status["available"]:
+                raise HTTPException(status_code=422, detail=eng_status["notes"])
+
+        # Select highest-fidelity available engine when engine=auto
+        chosen_adapter = None
+        if requested_engine == "auto":
+            for candidate_id in ("triposr", "neural_gpu", "cloud_api"):
+                cand = get_model_adapter(candidate_id)
+                if cand.status()["available"]:
+                    chosen_adapter = cand
+                    break
+        elif requested_engine in {"triposr", "neural_gpu", "cloud_api"}:
+            chosen_adapter = requested_adapter
 
         workspace_store.update_job(job_id, status="processing", progress_stage="reconstructing_3d")
-        if requested_engine in ("auto", "triposr") and triposr_status["available"]:
-            mesh_res = triposr_adapter.reconstruct(
+        if chosen_adapter is not None:
+            mesh_res = chosen_adapter.reconstruct(
                 prep,
                 job_dir,
                 {"model_id": settings.triposr_model_id},
             )
         else:
-            if requested_engine == "auto" and not triposr_status["available"]:
-                note = (
-                    "TripoSR GPU runtime is unavailable in this environment; "
-                    "reconstructed using DepthForge's CPU-compatible Depth-to-Mesh engine."
-                )
             depth_adapter = get_model_adapter("depth_mesh")
             mesh_res = depth_adapter.reconstruct(
                 prep,

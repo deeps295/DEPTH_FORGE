@@ -57,6 +57,24 @@ export function resolveBackendUrl(path?: string | null): string {
   return `${API_BASE_URL}${path}`;
 }
 
+export async function downloadModelFile(urlPath: string, filename: string): Promise<void> {
+  const resolved = resolveBackendUrl(urlPath);
+  const response = await apiClient.get<Blob>(resolved, { responseType: "blob" });
+  const blob = response.data instanceof Blob ? response.data : new Blob([response.data]);
+  const blobUrl = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement("a");
+    anchor.href = blobUrl;
+    anchor.download = filename;
+    anchor.style.display = "none";
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+  }
+}
+
 export async function fetchHealth(): Promise<BackendHealth> {
   const { data } = await apiClient.get<ApiEnvelope<BackendHealth>>("/api/health");
   return unwrap(data);

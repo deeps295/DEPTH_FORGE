@@ -104,12 +104,12 @@ def build_3d_mesh_from_depth(
     output_dir.mkdir(parents=True, exist_ok=True)
     res = max(48, min(240, int(grid_resolution)))
 
-    # Resample RGBA, continuous alpha mask, and depth cleanly (anti-aliased area downsampling preserves thin struts)
+    # Resample RGBA, continuous alpha mask, and depth smoothly
     rgba_grid = cv2.resize(rgba, (res, res), interpolation=cv2.INTER_AREA)
     alpha_eff = np.minimum(rgba[:, :, 3].astype(np.float32), mask.astype(np.float32) * 255.0)
     alpha_grid = cv2.resize(alpha_eff, (res, res), interpolation=cv2.INTER_AREA)
     alpha_grid = cv2.GaussianBlur(alpha_grid, (3, 3), 0)
-    mask_grid = alpha_grid >= 88.0
+    mask_grid = alpha_grid >= 96.0
     if not np.any(mask_grid):
         mask_grid = alpha_grid >= 32.0
     depth_grid = cv2.resize(depth_map.astype(np.float32), (res, res), interpolation=cv2.INTER_LINEAR)
@@ -122,164 +122,69 @@ def build_3d_mesh_from_depth(
         mask_grid = (xx - c) ** 2 + (yy - c) ** 2 <= r ** 2
         depth_grid = np.where(mask_grid, 0.5, 0.0).astype(np.float32)
 
-    # Edge-preserving depth propagation to 4th-corner rim vertices so boundaries never drop to 0
+    # Mask-normalized smooth depth propagation (never dips into background voids at rims)
     mask_f = mask_grid.astype(np.float32)
-    depth_num = cv2.GaussianBlur(depth_grid * mask_f, (5, 5), 0)
-    depth_den = cv2.GaussianBlur(mask_f, (5, 5), 0)
+    depth_num = cv2.GaussianBlur(depth_grid * mask_f, (9, 9), 0)
+    depth_den = cv2.GaussianBlur(mask_f, (9, 9), 0)
     valid_d = depth_den > 1e-4
-    depth_grid = np.where(valid_d, depth_num / np.maximum(depth_den, 1e-4), depth_grid)
-    depth_grid = np.where(mask_grid, depth_grid, cv2.GaussianBlur(depth_grid, (3, 3), 0))
+    depth_grid = np.where(valid_d, depth_num / np.maximum(depth_den, 1e-4), float(np.median(depth_grid[mask_grid])))
 
-    # Subtle 1-cell border bevel only (no balloon inflation)
-    dist = cv2.distanceTransform(mask_grid.astype(np.uint8) * 255, cv2.DIST_L2, 5).astype(np.float32)
-    edge_bevel = np.clip(dist / 2.2, 0.0, 1.0)
+    # Continuous sub-pixel 2D Signed Distance Field in voxel units (eliminates staircase spikes)
+    dist_in = cv2.distanceTransform(mask_grid.astype(np.uint8), cv2.DIST_L2, 5).astype(np.float32)
+    dist_out = cv2.distanceTransform((~mask_grid).astype(np.uint8), cv2.DIST_L2, 5).astype(np.float32)
+    subpixel_bias = np.clip((alpha_grid - 96.0) / 160.0, -0.45, 0.45)
+    sdf_2d = np.where(mask_grid, dist_in - 0.5, -(dist_out - 0.5)) + subpixel_bias
+    sdf_2d = cv2.GaussianBlur(sdf_2d, (3, 3), 0.75)
 
-    # Normalized XY coordinates in [-1, 1] (flip Y so image top is +Y in 3D space)
-    xs = np.linspace(-1.0, 1.0, res, dtype=np.float32)
-    ys = np.linspace(1.0, -1.0, res, dtype=np.float32)
-    grid_x, grid_y = np.meshgrid(xs, ys)
+    # Construct smooth 3D rounded-chamfer SDF volume and extract manifold surface via Marching Cubes
+    from skimage.measure import marching_cubes  # type: ignore
 
-    # Rigid-plane-friendly sculpted shell with crisp structural thickness
-    front_z = depth_grid * depth_scale * (0.94 + 0.06 * edge_bevel)
-    base_thickness = max(0.08, 0.28 * float(depth_scale))
-    thickness = base_thickness * (0.86 + 0.14 * edge_bevel)
-    back_z = front_z - thickness
+    xy_step = 2.0 / max(res - 1, 1)
+    fg_depths = depth_grid[mask_grid]
+    d_min_val = float(fg_depths.min()) if fg_depths.size > 0 else 0.0
+    d_max_val = float(fg_depths.max()) if fg_depths.size > 0 else 1.0
 
-    # Include any quad with >= 3 foreground corners so thin slats/legs never snap into detached fragments
-    corners_sum = (
-        mask_grid[:-1, :-1].astype(np.int32)
-        + mask_grid[:-1, 1:].astype(np.int32)
-        + mask_grid[1:, :-1].astype(np.int32)
-        + mask_grid[1:, 1:].astype(np.int32)
+    base_thickness = max(0.14, 0.34 * float(depth_scale))
+    max_dist_in = max(float(dist_in.max()), 1.0)
+    radial_norm = np.sqrt(np.clip(dist_in / max_dist_in, 0.0, 1.0))
+    thick_map = base_thickness * (0.62 + 0.85 * radial_norm)
+
+    z_front = depth_grid * float(depth_scale) + 0.18 * base_thickness * radial_norm
+    z_back = z_front - thick_map
+    z_center = 0.5 * (z_front + z_back)
+    half_thick = 0.5 * thick_map
+
+    z_min = float((d_min_val * float(depth_scale)) - (base_thickness * 1.55) - 0.06)
+    z_max = float((d_max_val * float(depth_scale)) + (0.20 * base_thickness) + 0.06)
+    nz = max(36, min(64, int(round((z_max - z_min) / max(xy_step, 1e-4))) + 6))
+    zs = np.linspace(z_min, z_max, nz, dtype=np.float32)
+    vz_step = (z_max - z_min) / max(nz - 1, 1)
+
+    # Rounded CAD fillet radius (~1.25 voxels) smoothly rounds front/back rims without staircase edges
+    dz_in = (half_thick[:, :, None] - np.abs(zs[None, None, :] - z_center[:, :, None])) / xy_step
+    sxy = sdf_2d[:, :, None]
+    fillet_r = 1.25
+    u_sdf = fillet_r - sxy
+    v_sdf = fillet_r - dz_in
+    vol = -(
+        np.sqrt(np.maximum(u_sdf, 0.0) ** 2 + np.maximum(v_sdf, 0.0) ** 2)
+        + np.minimum(np.maximum(u_sdf, v_sdf), 0.0)
+        - fillet_r
     )
-    quad_mask = corners_sum >= 3
-    if not np.any(quad_mask):
-        quad_mask = corners_sum >= 1
+    vol = np.pad(vol, ((1, 1), (1, 1), (1, 1)), mode="constant", constant_values=-2.5)
 
-    # Determine vertices used by active quads
-    used_grid = np.zeros((res, res), dtype=bool)
-    qy, qx = np.where(quad_mask)
-    used_grid[qy, qx] = True
-    used_grid[qy, qx + 1] = True
-    used_grid[qy + 1, qx] = True
-    used_grid[qy + 1, qx + 1] = True
+    mc_verts, mc_faces, _, _ = marching_cubes(vol, level=0.0, gradient_direction="ascent")
+    y_norm = np.clip((mc_verts[:, 0] - 1.0) / max(res - 1, 1), 0.0, 1.0)
+    x_norm = np.clip((mc_verts[:, 1] - 1.0) / max(res - 1, 1), 0.0, 1.0)
+    vx = -1.0 + 2.0 * x_norm
+    vy = 1.0 - 2.0 * y_norm
+    vz = z_min + (mc_verts[:, 2] - 1.0) * vz_step
 
-    used_indices = np.argwhere(used_grid)
-    n_verts = len(used_indices)
+    vertices = np.stack([vx, vy, vz], axis=1).astype(np.float64)
+    faces = mc_faces.astype(np.int64)
 
-    front_map = np.full((res, res), -1, dtype=np.int32)
-    back_map = np.full((res, res), -1, dtype=np.int32)
-    for idx, (r, c) in enumerate(used_indices):
-        front_map[r, c] = idx
-        back_map[r, c] = n_verts + idx
-
-    vx = grid_x[used_indices[:, 0], used_indices[:, 1]].copy()
-    vy = grid_y[used_indices[:, 0], used_indices[:, 1]].copy()
-    vfz = front_z[used_indices[:, 0], used_indices[:, 1]]
-    vbz = back_z[used_indices[:, 0], used_indices[:, 1]]
-
-    # Gentle tangential 2D contour corner beveling (straight edges move 0 px; staircase corners bevel cleanly)
-    interior_quads = (
-        np.pad(quad_mask, ((1, 0), (1, 0)), constant_values=False)
-        & np.pad(quad_mask, ((1, 0), (0, 1)), constant_values=False)
-        & np.pad(quad_mask, ((0, 1), (1, 0)), constant_values=False)
-        & np.pad(quad_mask, ((0, 1), (0, 1)), constant_values=False)
-    )
-    boundary_grid = used_grid & (~interior_quads)
-    bx_grid = grid_x.copy()
-    by_grid = grid_y.copy()
-    step_xy = 2.0 / max(res - 1, 1)
-    for _ in range(max(1, min(2, smooth_iterations))):
-        next_bx = bx_grid.copy()
-        next_by = by_grid.copy()
-        for r, c in np.argwhere(boundary_grid):
-            nbr_x = []
-            nbr_y = []
-            for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-                nr, nc = r + dr, c + dc
-                if 0 <= nr < res and 0 <= nc < res and boundary_grid[nr, nc]:
-                    nbr_x.append(bx_grid[nr, nc])
-                    nbr_y.append(by_grid[nr, nc])
-            if len(nbr_x) == 2:
-                mx = 0.5 * (nbr_x[0] + nbr_x[1])
-                my = 0.5 * (nbr_y[0] + nbr_y[1])
-                dx = float(np.clip((mx - bx_grid[r, c]) * 0.42, -0.45 * step_xy, 0.45 * step_xy))
-                dy = float(np.clip((my - by_grid[r, c]) * 0.42, -0.45 * step_xy, 0.45 * step_xy))
-                next_bx[r, c] = bx_grid[r, c] + dx
-                next_by[r, c] = by_grid[r, c] + dy
-        bx_grid = next_bx
-        by_grid = next_by
-    vx = bx_grid[used_indices[:, 0], used_indices[:, 1]]
-    vy = by_grid[used_indices[:, 0], used_indices[:, 1]]
-
-    front_verts = np.stack([vx, vy, vfz], axis=1)
-    back_verts = np.stack([vx, vy, vbz], axis=1)
-    vertices = np.vstack([front_verts, back_verts]).astype(np.float64)
-
-    # Map both front, side walls, and rear seamlessly onto left half [0.001, 0.499] of 1024x512 atlas
-    # so side-wall quads never interpolate across the center atlas seam while preserving watertight topology.
-    u_norm = np.clip((vx + 1.0) * 0.5, 0.0, 1.0)
-    v_norm = np.clip((vy + 1.0) * 0.5, 0.0, 1.0)
-    shared_uv = np.stack([u_norm * 0.498 + 0.001, v_norm], axis=1)
-    uv_coords = np.vstack([shared_uv, shared_uv]).astype(np.float64)
-
-    # Build front and back triangles with consistent outward winding
-    f00 = front_map[qy, qx]
-    f01 = front_map[qy, qx + 1]
-    f10 = front_map[qy + 1, qx]
-    f11 = front_map[qy + 1, qx + 1]
-
-    b00 = back_map[qy, qx]
-    b01 = back_map[qy, qx + 1]
-    b10 = back_map[qy + 1, qx]
-    b11 = back_map[qy + 1, qx + 1]
-
-    # Front faces (+Z normal) and Back faces (-Z normal)
-    face_blocks = [
-        np.stack([f00, f10, f11], axis=1),
-        np.stack([f00, f11, f01], axis=1),
-        np.stack([b00, b11, b10], axis=1),
-        np.stack([b00, b01, b11], axis=1),
-    ]
-
-    # Extrude manifold textured side walls along every outer perimeter & interior cutout edge
-    top_edges = quad_mask.copy()
-    top_edges[1:, :] &= ~quad_mask[:-1, :]
-    tr, tc = np.where(top_edges)
-    if tr.size > 0:
-        ftL, ftR = front_map[tr, tc], front_map[tr, tc + 1]
-        btL, btR = back_map[tr, tc], back_map[tr, tc + 1]
-        face_blocks.append(np.stack([ftL, ftR, btR], axis=1))
-        face_blocks.append(np.stack([ftL, btR, btL], axis=1))
-
-    bot_edges = quad_mask.copy()
-    bot_edges[:-1, :] &= ~quad_mask[1:, :]
-    br, bc = np.where(bot_edges)
-    if br.size > 0:
-        fbL, fbR = front_map[br + 1, bc], front_map[br + 1, bc + 1]
-        bbL, bbR = back_map[br + 1, bc], back_map[br + 1, bc + 1]
-        face_blocks.append(np.stack([fbL, bbR, fbR], axis=1))
-        face_blocks.append(np.stack([fbL, bbL, bbR], axis=1))
-
-    left_edges = quad_mask.copy()
-    left_edges[:, 1:] &= ~quad_mask[:, :-1]
-    lr, lc = np.where(left_edges)
-    if lr.size > 0:
-        flT, flB = front_map[lr, lc], front_map[lr + 1, lc]
-        blT, blB = back_map[lr, lc], back_map[lr + 1, lc]
-        face_blocks.append(np.stack([flT, blT, blB], axis=1))
-        face_blocks.append(np.stack([flT, blB, flB], axis=1))
-
-    right_edges = quad_mask.copy()
-    right_edges[:, :-1] &= ~quad_mask[:, 1:]
-    rr, rc = np.where(right_edges)
-    if rr.size > 0:
-        frT, frB = front_map[rr, rc + 1], front_map[rr + 1, rc + 1]
-        brT, brB = back_map[rr, rc + 1], back_map[rr + 1, rc + 1]
-        face_blocks.append(np.stack([frT, frB, brB], axis=1))
-        face_blocks.append(np.stack([frT, brB, brT], axis=1))
-
-    faces = np.vstack(face_blocks).astype(np.int64)
+    # Seamless UV coordinates onto left half [0.001, 0.499] of 1024x512 atlas (edge-padded foreground)
+    uv_coords = np.stack([x_norm * 0.498 + 0.001, 1.0 - y_norm], axis=1).astype(np.float64)
 
     if preserve_colors and texture_atlas is not None:
         pbr_mat = trimesh.visual.material.PBRMaterial(
@@ -292,22 +197,25 @@ def build_3d_mesh_from_depth(
         visual = trimesh.visual.TextureVisuals(uv=uv_coords, material=pbr_mat)
         mesh = trimesh.Trimesh(vertices=vertices, faces=faces, visual=visual, process=True)
     elif preserve_colors:
-        rgb_sampled = rgba_grid[used_indices[:, 0], used_indices[:, 1], :3]
-        alpha_full = np.full((n_verts, 1), 255, dtype=np.uint8)
-        front_colors = np.hstack([rgb_sampled, alpha_full])
-        back_rgb = np.clip(rgb_sampled.astype(np.float32) * 0.85, 0, 255).astype(np.uint8)
-        back_colors = np.hstack([back_rgb, alpha_full])
-        vertex_colors = np.vstack([front_colors, back_colors])
+        sample_r = np.clip(np.round(y_norm * (res - 1)).astype(np.int32), 0, res - 1)
+        sample_c = np.clip(np.round(x_norm * (res - 1)).astype(np.int32), 0, res - 1)
+        rgb_sampled = rgba_grid[sample_r, sample_c, :3]
+        alpha_full = np.full((len(vertices), 1), 255, dtype=np.uint8)
+        vertex_colors = np.hstack([rgb_sampled, alpha_full])
         mesh = trimesh.Trimesh(vertices=vertices, faces=faces, vertex_colors=vertex_colors, process=True)
     else:
-        vertex_colors = np.tile(np.array([[226, 232, 240, 255]], dtype=np.uint8), (2 * n_verts, 1))
+        vertex_colors = np.tile(np.array([[226, 232, 240, 255]], dtype=np.uint8), (len(vertices), 1))
         mesh = trimesh.Trimesh(vertices=vertices, faces=faces, vertex_colors=vertex_colors, process=True)
 
-    # Merge coincident seam vertices while preserving UV coordinates
-    mesh.merge_vertices(merge_tex=True, merge_norm=False)
     mesh.update_faces(mesh.nondegenerate_faces())
     mesh.update_faces(mesh.unique_faces())
     mesh.remove_unreferenced_vertices()
 
-    # Note: Keep straight structural edges crisp without Taubin thin-strut shrinking/waving
+    if len(mesh.vertices) > 24:
+        try:
+            passes = max(2, min(4, int(smooth_iterations) + 2))
+            trimesh.smoothing.filter_taubin(mesh, lamb=0.38, nu=-0.36, iterations=passes)
+        except Exception:
+            pass
+
     return validate_cleanup_and_export_mesh(mesh, output_dir=output_dir, normalize_scale=True)

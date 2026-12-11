@@ -5,7 +5,7 @@ import { AppLayout } from "../../components/layout/AppLayout";
 import { GlassCard } from "../../components/ui/GlassCard";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { useAuth } from "../../context/AuthContext";
-import { fetchHistory, resolveBackendUrl } from "../../lib/api";
+import { downloadModelFile, fetchHistory, resolveBackendUrl } from "../../lib/api";
 import type { HistoryItem } from "../../types";
 
 export const HistoryPage: React.FC = () => {
@@ -133,13 +133,18 @@ export const HistoryPage: React.FC = () => {
                             >
                               <Eye className="w-3 h-3" /> View
                             </button>
-                            <a
-                              href={resolveBackendUrl(`/api/models/${item.job_id}/export/glb`)}
-                              download
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void downloadModelFile(
+                                  `/api/models/${item.job_id}/export/glb`,
+                                  `depthforge-${item.job_id}.glb`
+                                )
+                              }
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-ink text-pearl dark:bg-pearl dark:text-ink font-semibold hover:bg-coral hover:text-pearl transition-colors"
                             >
                               <Download className="w-3 h-3" /> GLB
-                            </a>
+                            </button>
                           </>
                         )}
                         {item.input_image_url && (

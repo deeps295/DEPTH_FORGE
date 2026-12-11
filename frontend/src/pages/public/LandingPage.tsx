@@ -146,21 +146,21 @@ export const LandingPage: React.FC = () => {
   return (
     <PublicLayout>
       {/* 7.2 HERO SECTION */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-16 sm:pt-12 sm:pb-24">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-16 sm:pt-12 sm:pb-24">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           {/* LEFT SIDE */}
           <motion.div
             initial={prefersReducedMotion ? undefined : { opacity: 0, y: 18 }}
             animate={prefersReducedMotion ? undefined : { opacity: 1, y: 0 }}
             transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-            className="lg:col-span-6 space-y-6"
+            className="lg:col-span-5 space-y-6"
           >
             <StatusBadge tone="coral">
               <Sparkles className="w-3.5 h-3.5" />
               AI-POWERED CREATIVE PLATFORM
             </StatusBadge>
 
-            <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-extrabold tracking-tight text-ink dark:text-pearl leading-[1.06]">
+            <h1 className="text-4xl sm:text-5xl lg:text-[3.15rem] font-extrabold tracking-tight text-ink dark:text-pearl leading-[1.06]">
               Turn Images Into{" "}
               <span className="text-coral block sm:inline">New Dimensions.</span>
             </h1>
@@ -210,12 +210,10 @@ export const LandingPage: React.FC = () => {
             initial={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.97 }}
             animate={prefersReducedMotion ? undefined : { opacity: 1, scale: 1 }}
             transition={{ duration: 0.65, delay: 0.1 }}
-            className="lg:col-span-6 relative"
+            className="lg:col-span-7 flex flex-col-reverse sm:flex-row items-center gap-4 lg:gap-5"
           >
-            <HeroShowcaseScene />
-
-            {/* Conversion Pipeline Card */}
-            <div className="mt-4 sm:mt-0 sm:absolute sm:-left-6 sm:top-6 glass-card rounded-[20px] p-3.5 max-w-[230px] shadow-glass">
+            {/* Conversion Pipeline Card — positioned cleanly aside from the 3D scene */}
+            <div className="w-full sm:w-[205px] shrink-0 glass-card rounded-[20px] p-3.5 shadow-glass">
               <div className="flex flex-col gap-1.5 text-[11px] font-bold tracking-wider text-ink dark:text-pearl">
                 <div className="flex items-center justify-between bg-pearl-200/80 dark:bg-ink-800 px-2.5 py-1.5 rounded-xl">
                   <span>ORIGINAL IMAGE</span>
@@ -239,6 +237,10 @@ export const LandingPage: React.FC = () => {
               <p className="font-handwriting text-lg text-coral mt-2 text-center">
                 Same Image. A New Dimension.
               </p>
+            </div>
+
+            <div className="flex-1 min-w-0 w-full">
+              <HeroShowcaseScene />
             </div>
           </motion.div>
         </div>

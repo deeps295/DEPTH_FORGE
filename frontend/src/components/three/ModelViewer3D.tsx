@@ -14,6 +14,7 @@ import {
 import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { SampleAsset } from "../../types";
+import { RealisticSampleDispatch } from "./RealisticSamples";
 
 export type MaterialPreset = "studio" | "clay" | "metallic" | "coral";
 
@@ -64,8 +65,6 @@ export const ProceduralSampleMesh: React.FC<ProceduralSampleMeshProps> = ({
   shape,
   wireframe,
   materialPreset,
-  primaryColor = "#0F172A",
-  accentColor = "#FF6B6B",
   autoRotate = false,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
@@ -76,230 +75,13 @@ export const ProceduralSampleMesh: React.FC<ProceduralSampleMeshProps> = ({
     }
   });
 
-  const mainMatProps = useMemo(() => {
-    if (materialPreset === "clay") {
-      return { color: "#E2E8F0", roughness: 0.88, metalness: 0.04, wireframe };
-    }
-    if (materialPreset === "metallic") {
-      return { color: "#334155", roughness: 0.22, metalness: 0.85, wireframe };
-    }
-    if (materialPreset === "coral") {
-      return { color: "#FF6B6B", roughness: 0.35, metalness: 0.15, wireframe };
-    }
-    return { color: primaryColor, roughness: 0.36, metalness: 0.25, wireframe };
-  }, [materialPreset, primaryColor, wireframe]);
-
-  const accentMatProps = useMemo(() => {
-    if (materialPreset === "clay") {
-      return { color: "#CBD5E1", roughness: 0.9, metalness: 0.02, wireframe };
-    }
-    return { color: accentColor, roughness: 0.28, metalness: 0.35, wireframe };
-  }, [materialPreset, accentColor, wireframe]);
-
-  const neutralMatProps = useMemo(
-    () => ({
-      color: materialPreset === "clay" ? "#F1F5F9" : "#F8FAFC",
-      roughness: 0.45,
-      metalness: 0.12,
-      wireframe,
-    }),
-    [materialPreset, wireframe]
-  );
-
   return (
     <group ref={groupRef}>
-      {shape === "camera" && (
-        <group>
-          {/* Main camera body */}
-          <mesh castShadow receiveShadow position={[0, 0, 0]}>
-            <boxGeometry args={[1.9, 1.15, 0.72]} />
-            <meshStandardMaterial {...mainMatProps} />
-          </mesh>
-          {/* Top rangefinder plate */}
-          <mesh castShadow position={[0, 0.64, 0]}>
-            <boxGeometry args={[1.82, 0.16, 0.66]} />
-            <meshStandardMaterial {...neutralMatProps} />
-          </mesh>
-          {/* Shutter dial */}
-          <mesh castShadow position={[0.62, 0.78, 0.05]}>
-            <cylinderGeometry args={[0.14, 0.14, 0.12, 24]} />
-            <meshStandardMaterial {...accentMatProps} />
-          </mesh>
-          {/* Grip */}
-          <mesh castShadow position={[-0.76, -0.02, 0.12]}>
-            <boxGeometry args={[0.34, 1.05, 0.78]} />
-            <meshStandardMaterial {...mainMatProps} />
-          </mesh>
-          {/* Outer lens barrel */}
-          <mesh castShadow rotation={[Math.PI / 2, 0, 0]} position={[0.12, -0.04, 0.54]}>
-            <cylinderGeometry args={[0.48, 0.5, 0.56, 36]} />
-            <meshStandardMaterial {...mainMatProps} />
-          </mesh>
-          {/* Coral lens focus ring */}
-          <mesh castShadow rotation={[Math.PI / 2, 0, 0]} position={[0.12, -0.04, 0.64]}>
-            <torusGeometry args={[0.47, 0.035, 16, 40]} />
-            <meshStandardMaterial {...accentMatProps} />
-          </mesh>
-          {/* Glass lens element */}
-          <mesh rotation={[Math.PI / 2, 0, 0]} position={[0.12, -0.04, 0.83]}>
-            <cylinderGeometry args={[0.37, 0.37, 0.04, 32]} />
-            <meshPhysicalMaterial
-              color="#0F172A"
-              roughness={0.08}
-              metalness={0.2}
-              clearcoat={1}
-              wireframe={wireframe}
-            />
-          </mesh>
-        </group>
-      )}
-
-      {shape === "chair" && (
-        <group position={[0, -0.1, 0]}>
-          {/* Seat */}
-          <mesh castShadow position={[0, 0, 0]}>
-            <boxGeometry args={[1.35, 0.14, 1.25]} />
-            <meshStandardMaterial {...mainMatProps} />
-          </mesh>
-          {/* Backrest */}
-          <mesh castShadow position={[0, 0.62, -0.54]} rotation={[-0.14, 0, 0]}>
-            <boxGeometry args={[1.3, 1.1, 0.14]} />
-            <meshStandardMaterial {...mainMatProps} />
-          </mesh>
-          {/* Cushion */}
-          <mesh castShadow position={[0, 0.1, 0.04]}>
-            <boxGeometry args={[1.18, 0.09, 1.1]} />
-            <meshStandardMaterial {...accentMatProps} />
-          </mesh>
-          {/* Four tapered legs */}
-          {[
-            [-0.55, -0.52, 0.5],
-            [0.55, -0.52, 0.5],
-            [-0.55, -0.52, -0.5],
-            [0.55, -0.52, -0.5],
-          ].map((pos, idx) => (
-            <mesh key={idx} castShadow position={pos as [number, number, number]}>
-              <cylinderGeometry args={[0.045, 0.03, 0.95, 16]} />
-              <meshStandardMaterial {...neutralMatProps} />
-            </mesh>
-          ))}
-        </group>
-      )}
-
-      {shape === "sneaker" && (
-        <group rotation={[0, -0.35, 0]}>
-          {/* Midsole */}
-          <mesh castShadow position={[0, -0.36, 0]}>
-            <boxGeometry args={[2.0, 0.28, 0.84]} />
-            <meshStandardMaterial {...neutralMatProps} />
-          </mesh>
-          {/* Coral heel pod */}
-          <mesh castShadow position={[-0.58, -0.34, 0]}>
-            <boxGeometry args={[0.66, 0.3, 0.87]} />
-            <meshStandardMaterial {...accentMatProps} />
-          </mesh>
-          {/* Upper body */}
-          <mesh castShadow position={[-0.18, 0.06, 0]}>
-            <boxGeometry args={[1.45, 0.62, 0.76]} />
-            <meshStandardMaterial {...mainMatProps} />
-          </mesh>
-          {/* Toe box */}
-          <mesh castShadow position={[0.65, -0.06, 0]} rotation={[0, 0, -0.25]}>
-            <cylinderGeometry args={[0.34, 0.38, 0.72, 24]} />
-            <meshStandardMaterial {...mainMatProps} />
-          </mesh>
-          {/* Collar accent */}
-          <mesh castShadow position={[-0.64, 0.38, 0]}>
-            <cylinderGeometry args={[0.34, 0.36, 0.22, 24]} />
-            <meshStandardMaterial {...accentMatProps} />
-          </mesh>
-        </group>
-      )}
-
-      {shape === "drone" && (
-        <group>
-          <mesh castShadow>
-            <boxGeometry args={[0.85, 0.24, 1.1]} />
-            <meshStandardMaterial {...mainMatProps} />
-          </mesh>
-          <mesh castShadow position={[0, -0.18, 0.35]}>
-            <sphereGeometry args={[0.16, 20, 20]} />
-            <meshStandardMaterial {...accentMatProps} />
-          </mesh>
-          {[
-            [0.82, 0.06, 0.82],
-            [-0.82, 0.06, 0.82],
-            [0.82, 0.06, -0.82],
-            [-0.82, 0.06, -0.82],
-          ].map((pos, idx) => (
-            <group key={idx}>
-              <mesh
-                castShadow
-                position={[pos[0] * 0.5, 0.02, pos[2] * 0.5]}
-                rotation={[0, idx % 2 === 0 ? -Math.PI / 4 : Math.PI / 4, 0]}
-              >
-                <boxGeometry args={[1.1, 0.07, 0.1]} />
-                <meshStandardMaterial {...neutralMatProps} />
-              </mesh>
-              <mesh castShadow position={pos as [number, number, number]}>
-                <torusGeometry args={[0.34, 0.035, 12, 28]} />
-                <meshStandardMaterial {...accentMatProps} />
-              </mesh>
-            </group>
-          ))}
-        </group>
-      )}
-
-      {shape === "lamp" && (
-        <group position={[0, -0.1, 0]}>
-          <mesh castShadow position={[0, -0.82, 0]}>
-            <cylinderGeometry args={[0.55, 0.62, 0.12, 32]} />
-            <meshStandardMaterial {...mainMatProps} />
-          </mesh>
-          <mesh castShadow position={[-0.22, -0.1, 0]} rotation={[0, 0, -0.2]}>
-            <cylinderGeometry args={[0.045, 0.045, 1.45, 16]} />
-            <meshStandardMaterial {...neutralMatProps} />
-          </mesh>
-          <mesh castShadow position={[0.18, 0.52, 0]} rotation={[0, 0, 0.38]}>
-            <coneGeometry args={[0.52, 0.56, 32]} />
-            <meshStandardMaterial {...mainMatProps} />
-          </mesh>
-          <mesh position={[0.24, 0.34, 0]}>
-            <sphereGeometry args={[0.15, 20, 20]} />
-            <meshStandardMaterial {...accentMatProps} />
-          </mesh>
-        </group>
-      )}
-
-      {shape === "prototype" && (
-        <group>
-          <mesh castShadow rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[0.7, 0.22, 24, 48]} />
-            <meshStandardMaterial {...mainMatProps} />
-          </mesh>
-          <mesh castShadow rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.42, 0.42, 0.55, 32]} />
-            <meshStandardMaterial {...neutralMatProps} />
-          </mesh>
-          <mesh castShadow rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[0.42, 0.06, 16, 36]} />
-            <meshStandardMaterial {...accentMatProps} />
-          </mesh>
-        </group>
-      )}
-
-      {shape === "sculpture" && (
-        <group>
-          <mesh castShadow>
-            <torusKnotGeometry args={[0.62, 0.2, 160, 28]} />
-            <meshStandardMaterial {...mainMatProps} />
-          </mesh>
-          <mesh castShadow position={[0, -0.95, 0]}>
-            <cylinderGeometry args={[0.55, 0.6, 0.14, 32]} />
-            <meshStandardMaterial {...accentMatProps} />
-          </mesh>
-        </group>
-      )}
+      <RealisticSampleDispatch
+        shape={shape}
+        mode={materialPreset}
+        wireframe={wireframe}
+      />
     </group>
   );
 };
@@ -486,9 +268,9 @@ export const ModelViewer: React.FC<ModelViewer3DProps> = ({
           camera={{ position: [0, 0.85, 3.6], fov: 42 }}
           gl={{ antialias: true, preserveDrawingBuffer: true }}
         >
-          <ambientLight intensity={0.75} />
+          <ambientLight intensity={0.9} />
           <directionalLight position={[4, 6, 4]} intensity={1.45} castShadow />
-          <directionalLight position={[-4, 2, -3]} intensity={0.55} color="#FF6B6B" />
+          <directionalLight position={[-4, 2, -3]} intensity={0.6} color="#E2E8F0" />
           <ViewerErrorBoundary key={`${glbUrl}-${retrySeq}`} onError={setLoadError}>
             <Suspense fallback={<ViewerLoadingIndicator />}>
               <Environment preset="studio" />

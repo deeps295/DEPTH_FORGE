@@ -48,27 +48,26 @@ def test_health_and_engines():
     data = env["data"]
     assert data["status"] == "ok"
     assert data["service"] == "DepthForge AI Backend"
-    assert len(data["engines"]) >= 2
+    engine_ids = {e["id"] for e in data["engines"]}
+    assert {"triposr", "neural_gpu", "cloud_api", "depth_mesh"}.issubset(engine_ids)
 
-    # Explicitly requesting triposr on CPU-only host without weights must return 422 AND record failed history
+    # Explicitly requesting unconfigured GPU/API engines on CPU host must return 422 and record failed history
     png_bytes = _create_sample_object_png()
-    tripo_res = asyncio.run(
-        _request(
-            "POST",
-            "/api/generate",
-            files={"file": ("cam.png", png_bytes, "image/png")},
-            data={"engine": "triposr", "title": "Failed TripoSR Check", "user_id": "user-tripo"},
+    for unconfigured_eng in ("triposr", "neural_gpu", "cloud_api"):
+        check_res = asyncio.run(
+            _request(
+                "POST",
+                "/api/generate",
+                files={"file": ("cam.png", png_bytes, "image/png")},
+                data={"engine": unconfigured_eng, "title": f"Failed {unconfigured_eng} Check", "user_id": "user-tripo"},
+            )
         )
-    )
-    assert tripo_res.status_code in (200, 422)
-    if tripo_res.status_code == 422:
-        assert tripo_res.json()["success"] is False
-        hist = asyncio.run(_request("GET", "/api/history", params={"user_id": "user-tripo"}))
-        assert hist.status_code == 200
-        assert any(
-            h["status"] == "failed" and h["title"] == "Failed TripoSR Check"
-            for h in hist.json()["data"]
-        )
+        assert check_res.status_code in (200, 422)
+        if check_res.status_code == 422:
+            assert check_res.json()["success"] is False
+    hist = asyncio.run(_request("GET", "/api/history", params={"user_id": "user-tripo"}))
+    assert hist.status_code == 200
+    assert any(h["status"] == "failed" for h in hist.json()["data"])
 
 
 def test_preprocess_endpoint():

@@ -38,3 +38,27 @@ Because TripoSR requires **~6 GB CUDA VRAM** and compiled `torchmcubes`, CPU-onl
 
 5. **Verify Active Engine**
    Call `GET /api/health` and confirm `gpu_available: true` and `triposr.available: true`.
+
+---
+
+## Option 2 — Connect Remote GPU Servers or Managed Cloud 3D APIs (`backend/.env`)
+
+DepthForge supports **all three** full-360° neural 3D reconstruction paths in `backend/app/ai/model_adapter.py`:
+
+1. **Remote TripoSR GPU Server (`TRIPOSR_REMOTE_URL`)**
+   ```dotenv
+   TRIPOSR_REMOTE_URL=https://your-gpu-host.example.com/api/reconstruct
+   TRIPOSR_REMOTE_API_KEY=optional-bearer-token
+   ```
+2. **Remote TRELLIS / Hunyuan3D-2 Cloud GPU Server (`CLOUD_GPU_3D_URL`)**
+   ```dotenv
+   CLOUD_GPU_3D_URL=https://your-trellis-or-hunyuan-gpu.example.com/generate
+   CLOUD_GPU_API_KEY=optional-bearer-token
+   ```
+3. **Managed Cloud 3D API (`tripo` | `meshy` | `fal`)**
+   ```dotenv
+   CLOUD_3D_API_PROVIDER=fal
+   CLOUD_3D_API_KEY=your-provider-api-key
+   CLOUD_3D_API_MODEL=fal-ai/trellis
+   ```
+   *(Supported providers: `tripo` for Tripo Platform OpenAPI, `meshy` for Meshy v1 Image-to-3D, and `fal` for `fal-ai/trellis` or `fal-ai/triposr`.)*

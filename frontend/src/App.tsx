@@ -17,9 +17,6 @@ const GalleryPage = lazy(() =>
 const CommunityPage = lazy(() =>
   import("./pages/public/CommunityPage").then((m) => ({ default: m.CommunityPage }))
 );
-const PricingPage = lazy(() =>
-  import("./pages/public/PricingPage").then((m) => ({ default: m.PricingPage }))
-);
 const AboutPage = lazy(() =>
   import("./pages/public/AboutPage").then((m) => ({ default: m.AboutPage }))
 );
@@ -102,14 +99,6 @@ export const App: React.FC = () => {
                 element={
                   <ProtectedRoute>
                     <CommunityPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/pricing"
-                element={
-                  <ProtectedRoute>
-                    <PricingPage />
                   </ProtectedRoute>
                 }
               />

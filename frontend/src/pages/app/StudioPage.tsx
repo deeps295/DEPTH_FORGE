@@ -21,6 +21,7 @@ import { StudioInfoPanel } from "../../components/studio/StudioInfoPanel";
 import { useAuth } from "../../context/AuthContext";
 import {
   createProject,
+  downloadModelFile,
   fetchEngines,
   fetchModelJobById,
   generateModel,
@@ -117,6 +118,7 @@ export const StudioPage: React.FC = () => {
   const [isPublic, setIsPublic] = useState(initialPrefs.defaultPublicVisibility);
   const [saving, setSaving] = useState(false);
   const [savedProjectId, setSavedProjectId] = useState<string | null>(null);
+  const [downloadingFmt, setDownloadingFmt] = useState<string | null>(null);
 
   useEffect(() => {
     fetchEngines()
@@ -289,6 +291,24 @@ export const StudioPage: React.FC = () => {
       setError(err?.response?.data?.detail || "Failed to save project.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDownloadModel = async (fmt: "glb" | "obj" | "stl") => {
+    if (!result) return;
+    setDownloadingFmt(fmt);
+    setError(null);
+    try {
+      await downloadModelFile(
+        `/api/models/${result.job_id}/export/${fmt}`,
+        `depthforge-${result.job_id}.${fmt}`
+      );
+    } catch (err: any) {
+      setError(
+        err?.response?.data?.detail || err?.message || `Failed to download ${fmt.toUpperCase()} model.`
+      );
+    } finally {
+      setDownloadingFmt(null);
     }
   };
 
@@ -480,23 +500,33 @@ export const StudioPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             {result ? (
               <>
-                <a
-                  href={resolveBackendUrl(`/api/models/${result.job_id}/export/glb`)}
-                  download={`depthforge-${result.job_id}.glb`}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-coral text-pearl text-xs font-semibold shadow-coral hover:bg-coral-600 transition-colors"
+                <button
+                  type="button"
+                  disabled={downloadingFmt === "glb"}
+                  onClick={() => void handleDownloadModel("glb")}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-coral text-pearl text-xs font-semibold shadow-coral hover:bg-coral-600 transition-colors disabled:opacity-60"
                 >
-                  <Download className="w-4 h-4" />
+                  {downloadingFmt === "glb" ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
                   Download GLB
-                </a>
+                </button>
                 {outputFormat !== "glb" && (
-                  <a
-                    href={resolveBackendUrl(`/api/models/${result.job_id}/export/${outputFormat}`)}
-                    download={`depthforge-${result.job_id}.${outputFormat}`}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-ink text-pearl dark:bg-pearl dark:text-ink text-xs font-semibold hover:bg-coral hover:text-pearl transition-colors uppercase"
+                  <button
+                    type="button"
+                    disabled={downloadingFmt === outputFormat}
+                    onClick={() => void handleDownloadModel(outputFormat)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-ink text-pearl dark:bg-pearl dark:text-ink text-xs font-semibold hover:bg-coral hover:text-pearl transition-colors uppercase disabled:opacity-60"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    {downloadingFmt === outputFormat ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
                     {outputFormat}
-                  </a>
+                  </button>
                 )}
               </>
             ) : (

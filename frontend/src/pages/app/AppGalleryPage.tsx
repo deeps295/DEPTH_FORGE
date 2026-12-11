@@ -5,7 +5,7 @@ import { GlassCard } from "../../components/ui/GlassCard";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { ModelViewer } from "../../components/three/ModelViewer3D";
 import { GALLERY_CATEGORIES, SAMPLE_SHOWCASE_ASSETS } from "../../data/sampleAssets";
-import { fetchProjects, resolveBackendUrl } from "../../lib/api";
+import { downloadModelFile, fetchProjects, resolveBackendUrl } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import type { ProjectItem, SampleAsset } from "../../types";
 
@@ -211,13 +211,18 @@ export const AppGalleryPage: React.FC = () => {
                     <strong>Geometry:</strong> {previewItem.project.vertex_count.toLocaleString()} verts /{" "}
                     {previewItem.project.face_count.toLocaleString()} faces
                   </div>
-                  <a
-                    href={resolveBackendUrl(previewItem.project.glb_url)}
-                    download
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void downloadModelFile(
+                        `/api/download/${previewItem.project.id}?fmt=glb`,
+                        `${previewItem.project.title.replace(/[^a-z0-9_-]+/gi, "-").toLowerCase() || previewItem.project.id}.glb`
+                      )
+                    }
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-coral text-pearl font-semibold hover:bg-coral-600"
                   >
                     <Download className="w-3.5 h-3.5" /> Download GLB
-                  </a>
+                  </button>
                 </div>
               </>
             ) : (

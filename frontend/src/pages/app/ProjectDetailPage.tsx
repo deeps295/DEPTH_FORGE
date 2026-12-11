@@ -9,6 +9,7 @@ import { ModelViewer } from "../../components/three/ModelViewer3D";
 import { useAuth } from "../../context/AuthContext";
 import {
   deleteProject,
+  downloadModelFile,
   fetchProjectById,
   resolveBackendUrl,
   updateProject,
@@ -178,31 +179,46 @@ export const ProjectDetailPage: React.FC = () => {
 
               <div className="flex flex-wrap gap-2 pt-2">
                 {project.glb_url && (
-                  <a
-                    href={resolveBackendUrl(project.glb_url)}
-                    download
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void downloadModelFile(
+                        `/api/download/${project.id}?fmt=glb`,
+                        `${project.title.replace(/[^a-z0-9_-]+/gi, "-").toLowerCase() || project.id}.glb`
+                      )
+                    }
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-coral text-pearl text-xs font-semibold hover:bg-coral-600 transition-colors"
                   >
                     <Download className="w-3.5 h-3.5" /> GLB
-                  </a>
+                  </button>
                 )}
                 {project.obj_url && (
-                  <a
-                    href={resolveBackendUrl(project.obj_url)}
-                    download
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void downloadModelFile(
+                        `/api/download/${project.id}?fmt=obj`,
+                        `${project.title.replace(/[^a-z0-9_-]+/gi, "-").toLowerCase() || project.id}.obj`
+                      )
+                    }
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-ink text-pearl dark:bg-pearl dark:text-ink text-xs font-semibold hover:bg-coral hover:text-pearl transition-colors"
                   >
                     <Download className="w-3.5 h-3.5" /> OBJ
-                  </a>
+                  </button>
                 )}
                 {project.stl_url && (
-                  <a
-                    href={resolveBackendUrl(project.stl_url)}
-                    download
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void downloadModelFile(
+                        `/api/download/${project.id}?fmt=stl`,
+                        `${project.title.replace(/[^a-z0-9_-]+/gi, "-").toLowerCase() || project.id}.stl`
+                      )
+                    }
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-ink text-pearl dark:bg-pearl dark:text-ink text-xs font-semibold hover:bg-coral hover:text-pearl transition-colors"
                   >
                     <Download className="w-3.5 h-3.5" /> STL
-                  </a>
+                  </button>
                 )}
               </div>
             </GlassCard>

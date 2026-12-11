@@ -18,8 +18,15 @@ class Settings(BaseSettings):
     depthforge_port: int = 8000
     depthforge_cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     depthforge_storage_dir: str = "./storage"
-    depthforge_engine: str = "auto"  # auto | triposr | depth_mesh
+    depthforge_engine: str = "auto"  # auto | triposr | neural_gpu | cloud_api | depth_mesh
     triposr_model_id: str = "stabilityai/TripoSR"
+    triposr_remote_url: str = ""
+    triposr_remote_api_key: str = ""
+    cloud_gpu_3d_url: str = ""
+    cloud_gpu_api_key: str = ""
+    cloud_3d_api_provider: str = ""  # tripo | meshy | fal
+    cloud_3d_api_key: str = ""
+    cloud_3d_api_model: str = "fal-ai/trellis"
     max_upload_mb: int = 15
 
     # Security & hardening settings (supply via environment variables in production)

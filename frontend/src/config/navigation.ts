@@ -4,7 +4,6 @@ export const PUBLIC_NAV_LINKS = [
   { label: "Features", to: "/features" },
   { label: "Gallery", to: "/gallery" },
   { label: "Community", to: "/community" },
-  { label: "Pricing", to: "/pricing" },
   { label: "About", to: "/about" },
 ] as const;
 

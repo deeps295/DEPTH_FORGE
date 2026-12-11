@@ -1,6 +1,6 @@
 import React, { Suspense, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { ContactShadows, Environment, Float, OrbitControls } from "@react-three/drei";
+import { Center, ContactShadows, Environment, Float, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { ProceduralSampleMesh } from "./ModelViewer3D";
 import type { SampleAsset } from "../../types";
@@ -35,14 +35,16 @@ const ParallaxRig: React.FC<{
   });
 
   return (
-    <group ref={rigRef}>
-      <Float speed={1.9} rotationIntensity={0.18} floatIntensity={0.35}>
-        <ProceduralSampleMesh
-          shape={shape}
-          wireframe={false}
-          materialPreset="studio"
-          autoRotate
-        />
+    <group ref={rigRef} position={[0, 0.14, 0]} scale={[0.88, 0.88, 0.88]}>
+      <Float speed={1.9} rotationIntensity={0.18} floatIntensity={0.32}>
+        <Center>
+          <ProceduralSampleMesh
+            shape={shape}
+            wireframe={false}
+            materialPreset="studio"
+            autoRotate
+          />
+        </Center>
       </Float>
     </group>
   );
@@ -68,18 +70,18 @@ export const HeroShowcaseScene: React.FC = () => {
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ position: [0.4, 0.7, 3.3], fov: 42 }}
+        camera={{ position: [0.35, 0.5, 3.65], fov: 40 }}
       >
-        <ambientLight intensity={0.8} />
-        <directionalLight position={[4, 6, 5]} intensity={1.5} castShadow />
-        <directionalLight position={[-4, 1, -3]} intensity={0.6} color="#FF6B6B" />
+        <ambientLight intensity={0.95} />
+        <directionalLight position={[4, 6, 5]} intensity={1.45} castShadow />
+        <directionalLight position={[-4, 2, -3]} intensity={0.65} color="#E2E8F0" />
         <Suspense fallback={null}>
           <Environment preset="studio" />
           <ParallaxRig mouse={mouse} shape={activeShape} />
           <ContactShadows
-            position={[0, -1.15, 0]}
-            opacity={0.35}
-            scale={5.5}
+            position={[0, -0.95, 0]}
+            opacity={0.3}
+            scale={5.2}
             blur={2.4}
             far={2.2}
             color="#0F172A"

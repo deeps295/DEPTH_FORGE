@@ -178,6 +178,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         password,
       });
       if (error) {
+        if (error.message.toLowerCase().includes("failed to fetch")) {
+          throw new Error(
+            "Unable to reach the authentication server. Please check your internet or DNS connection and try again."
+          );
+        }
         await recordFailure();
         throw new Error(error.message);
       }
@@ -230,7 +235,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const status = regErr.response?.status;
           const detail = (regErr.response?.data as { detail?: string; message?: string })?.detail
             || (regErr.response?.data as { message?: string })?.message;
-          if (status === 409 || status === 400 || status === 422) {
+          if (status === 409 || status === 422) {
             throw new Error(detail || "Unable to create account.");
           }
         } else if (regErr instanceof Error) {

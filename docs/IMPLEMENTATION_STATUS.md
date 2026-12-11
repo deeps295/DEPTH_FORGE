@@ -1,6 +1,6 @@
 # DepthForge — Implementation Status Document
 
-Last Updated: 2026-12-04
+Last Updated: 2026-12-11
 
 ## Current Development Phase
 - **Current Phase**: Phase 10 (Finalization, Live End-to-End Acceptance Testing & Demo Ready)
@@ -9,8 +9,8 @@ Last Updated: 2026-12-04
 
 ## Features Implemented
 - **Branding & Design System**: Original DepthForge geometric cube SVG logo (`DepthForgeLogo`), strict 70% Pearl White (`#F8FAFC`) / 20% Ink Navy (`#0F172A`) / 10% Electric Coral (`#FF6B6B`) palette, `Inter` typography, 20–24px glass cards, corner navy blobs, 6 floating glass spheres, desktop cursor spotlight, Framer Motion animations with `prefers-reduced-motion`.
-- **Public Website**: Floating shrinking pill navbar (`PublicNavbar`), split-screen hero with mouse-parallax 3D showcase (`HeroShowcaseScene`), conversion flow card, Bento Grid features (AR Preview & Collaboration marked as Upcoming), 4-step *How It Works*, categorized Showcase, Three.js Playground (`InteractivePlayground`), CTA, Ink Navy footer, plus `/features`, `/gallery`, `/community`, `/pricing`, `/about`.
-- **Authentication**: Authentication-first routing gates public pages (`/`, `/features`, `/gallery`, `/community`, `/pricing`, `/about`) behind `ProtectedRoute`, routing unauthenticated visitors straight to `/login`, `/signup`, or `/forgot-password` via `AuthLayout`, backed by Supabase Auth + salted Web Crypto `PBKDF2` session fallback.
+- **Public Website**: Floating shrinking pill navbar (`PublicNavbar`), split-screen hero with mouse-parallax 3D showcase (`HeroShowcaseScene`), conversion flow card, Bento Grid features (AR Preview & Collaboration marked as Upcoming), 4-step *How It Works*, categorized Showcase, Three.js Playground (`InteractivePlayground`), CTA, Ink Navy footer, plus `/features`, `/gallery`, `/community`, `/about`.
+- **Authentication**: Authentication-first routing gates public pages (`/`, `/features`, `/gallery`, `/community`, `/about`) behind `ProtectedRoute`, routing unauthenticated visitors straight to `/login`, `/signup`, or `/forgot-password` via `AuthLayout`, backed by Supabase Auth + salted Web Crypto `PBKDF2` session fallback.
 - **Dashboard & Navigation**: Collapsible persistent `AppSidebar`, `AppTopbar` (breadcrumbs, project search, pipeline notifications, theme toggle, profile menu), and `DashboardPage` displaying clean `Total Projects` and `Models Generated` workspace metrics.
 - **AI Studio (3-Panel + Action Bar)**:
   - `StudioInputPanel`: JPG/PNG validation (`<=15 MB`, `>=32px`), drag-and-drop, Replace/Remove, neural `rembg` U2-Net background removal + GrabCut saliency fallback (no oval crop prior), framing crop presets, Reset Prep, Compare Original, Quality Presets, Colour Preservation, Depth Relief Scale, and Output Format (`GLB`, `OBJ`, `STL`).
@@ -29,16 +29,15 @@ Last Updated: 2026-12-04
 - **Docs (`docs/`)**: `MASTER_SPECIFICATION.md`, `IMPLEMENTATION_STATUS.md`, `design-specification.md`, `architecture.md`, `api-documentation.md`, `setup-guide.md`, `CLOUD_GPU_TRIPOSR_SETUP.md`, `TEAM_OWNERSHIP.md`, `DEMO_AND_PRESENTATION_GUIDE.md`, `demo_samples/*`
 
 ## Tests Performed & Results
-- **Backend Automated Tests (`backend\.venv\Scripts\python.exe -m pytest backend\tests -v`)**: **11/11 passed in 15.49s** (`test_pipeline.py` 7 tests + `test_security.py` 4 tests covering security headers, hidden stack traces, admin API key + daily backup `.zip` snapshot, login rate limiting, IDOR user isolation, and XSS validation).
-- **Chair-in-Room 3D Mesh Verification**: Verified `rembg_u2net` isolated foreground cleanly (`fg_ratio: 0.2912`) without oval room bloat, producing a watertight extruded 3D mesh (`11,998` vertices, `24,004` faces, `watertight: True`, `760,304` B GLB).
-- **Frontend Unit Tests (`npm run test --prefix frontend`)**: **4/4 passed** (`App.test.ts`).
-- **Frontend TypeScript & Production Build (`npm run build --prefix frontend`)**: `tsc -b && vite build` passed with **0 errors** in 15.77s.
-- **Security Audit (`npm audit --prefix frontend`)**: **0 vulnerabilities**.
+- **Backend Automated Tests (`backend\.venv\Scripts\python.exe -m pytest backend\tests -v`)**: **11/11 passed in 35.14s** (`test_pipeline.py` 7 tests + `test_security.py` 4 tests covering security headers, hidden stack traces, admin API key + daily backup `.zip` snapshot, login rate limiting, IDOR user isolation, and XSS validation).
+- **Frontend Unit Tests (`npm run test --prefix frontend`)**: **4/4 passed** (`App.test.ts`, verifying `/pricing` removed and sample showcase assets).
+- **Frontend TypeScript & Production Build (`npm run build --prefix frontend`)**: `tsc -b && vite build` passed with **0 errors** in 9.17s.
+- **Sample 3D Models & Hero Layout**: Updated Hero conversion flow card beside `<HeroShowcaseScene />` (no overlap), sculpted `RealisticSneakerModel` in white knit/leather, and enabled realistic original colors & procedural PBR CanvasTextures (`sampleMaterials.ts`, `RealisticSamples.tsx`) across Camera (black leatherette/coated glass), Chair (walnut wood grain/linen), Sneaker (white leather/mesh/gum), Drone (carbon/titanium), Lamp, Rotor, and Sculpture.
 
 ## Known Bugs & Environment Notes
 - No critical functional bugs detected in automated suites.
 - **No NVIDIA CUDA GPU locally**: `nvidia-smi` unavailable; TripoSR (`tsr`) reports `available: false` and `auto` runs CPU-compatible `DepthToMeshAdapter`. Explicitly requesting `engine=triposr` returns HTTP `422` without faking results.
-- **Supabase Env Vars**: When `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` are empty, frontend uses Local Preview Auth Mode (`PBKDF2` hashes) and local JSON persistence on backend.
+- **Supabase Env Vars**: Both `frontend/.env` and `backend/.env` point to the configured Supabase project (`autoconfirm: True`, `disable_signup: False`). When browser `signInWithPassword` cannot reach Supabase (`Failed to fetch`), `AuthContext.tsx` now surfaces a clear network/DNS error without exhausting the 5-attempt rate limit.
 
 ## Required Environment Variables
 - **Frontend (`frontend/.env`)**: `VITE_API_BASE_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`

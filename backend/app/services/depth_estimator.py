@@ -15,14 +15,42 @@ logger = logging.getLogger(__name__)
 
 _DEPTH_PIPELINE = None
 _DEPTH_PIPELINE_CHECKED = False
+_ONNX_DEPTH_SESSION = None
+_ONNX_DEPTH_CHECKED = False
+_ONNX_DEPTH_PATH = Path.home() / ".depthforge" / "models" / "depth_anything_v2_vits.onnx"
 
 
 def neural_depth_available() -> bool:
-    """Return True if PyTorch + Transformers depth pipeline packages are present locally."""
+    """Return True if fast ONNX Depth-Anything-V2 or PyTorch Transformers depth pipeline is available."""
+    if _ONNX_DEPTH_PATH.exists() and importlib.util.find_spec("onnxruntime") is not None:
+        return True
     return (
         importlib.util.find_spec("torch") is not None
         and importlib.util.find_spec("transformers") is not None
     )
+
+
+def _get_onnx_depth_session():
+    """Lazily load cached local Depth-Anything-V2-ViT-Small ONNX session (fast CPU inference)."""
+    global _ONNX_DEPTH_SESSION, _ONNX_DEPTH_CHECKED
+    if _ONNX_DEPTH_CHECKED:
+        return _ONNX_DEPTH_SESSION
+    _ONNX_DEPTH_CHECKED = True
+
+    if not _ONNX_DEPTH_PATH.exists():
+        return None
+    try:
+        import onnxruntime as ort  # type: ignore
+
+        _ONNX_DEPTH_SESSION = ort.InferenceSession(
+            str(_ONNX_DEPTH_PATH),
+            providers=["CPUExecutionProvider"],
+        )
+        logger.info("Loaded Depth-Anything-V2-ViT-Small ONNX model: %s", _ONNX_DEPTH_PATH)
+        return _ONNX_DEPTH_SESSION
+    except Exception as exc:
+        logger.info("ONNX depth session unavailable (%s).", exc)
+    return None
 
 
 def _has_cached_depth_weights(model_id: str) -> bool:
@@ -71,19 +99,37 @@ def _get_neural_depth_pipeline():
 
 
 def _estimate_neural_depth(rgba: np.ndarray, mask: np.ndarray) -> Optional[Tuple[np.ndarray, str]]:
+    # Composite transparent exterior onto neutral backdrop so thin legs/slats don't get black halos
+    rgb = rgba[:, :, :3].astype(np.float32)
+    h, w = rgb.shape[:2]
+    bg = np.array([218.0, 222.0, 228.0], dtype=np.float32)
+    m3 = mask[:, :, None].astype(np.float32)
+    composited = np.clip(rgb * m3 + bg * (1.0 - m3), 0, 255).astype(np.uint8)
+
+    onnx_sess = _get_onnx_depth_session()
+    if onnx_sess is not None:
+        try:
+            resized = cv2.resize(composited, (518, 518), interpolation=cv2.INTER_CUBIC).astype(np.float32) / 255.0
+            mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+            std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+            norm_img = (resized - mean) / std
+            inp = np.transpose(norm_img, (2, 0, 1))[None, :, :, :].astype(np.float32)
+            input_name = onnx_sess.get_inputs()[0].name
+            raw_out = onnx_sess.run(None, {input_name: inp})[0]
+            depth_map = np.squeeze(raw_out).astype(np.float32)
+            depth = cv2.resize(depth_map, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+            return depth, "neural_depth_anything_v2_onnx"
+        except Exception as exc:
+            logger.warning("ONNX neural depth inference failed (%s); checking fallback.", exc)
+
     pipe = _get_neural_depth_pipeline()
     if pipe is None:
         return None
     try:
-        # Composite transparent exterior onto neutral backdrop so thin legs/slats don't get black halos
-        rgb = rgba[:, :, :3].astype(np.float32)
-        bg = np.full_like(rgb, 218.0)
-        m3 = mask[:, :, None].astype(np.float32)
-        composited = np.clip(rgb * m3 + bg * (1.0 - m3), 0, 255).astype(np.uint8)
         pil_rgb = Image.fromarray(composited, mode="RGB")
         result = pipe(pil_rgb)
         depth_pil = result["depth"]
-        depth = np.array(depth_pil.resize((rgb.shape[1], rgb.shape[0]), Image.Resampling.BILINEAR)).astype(np.float32)
+        depth = np.array(depth_pil.resize((w, h), Image.Resampling.BILINEAR)).astype(np.float32)
         return depth, "neural_depth_monocular"
     except Exception as exc:
         logger.warning("Neural depth inference failed (%s); falling back to structural depth.", exc)
@@ -144,21 +190,31 @@ def estimate_depth(
     else:
         depth, method = depth_result
 
-    # Mask & normalize inside foreground without bleeding background zeros into borders
-    fg_vals = depth[mask]
+    # Erode slightly to ignore boundary/gap bleed before normalizing foreground depth
+    mask_u8 = mask.astype(np.uint8)
+    interior = cv2.erode(mask_u8, np.ones((3, 3), np.uint8), iterations=1) > 0
+    sample_mask = interior if np.sum(interior) >= 0.25 * np.sum(mask) else mask
+
+    fg_vals = depth[sample_mask]
     if fg_vals.size > 0:
-        d_min = float(np.percentile(fg_vals, 2))
-        d_max = float(np.percentile(fg_vals, 98))
+        d_min = float(np.percentile(fg_vals, 3))
+        d_max = float(np.percentile(fg_vals, 97))
         span = max(d_max - d_min, 1e-5)
         norm = np.clip((depth - d_min) / span, 0.0, 1.0)
-        norm = np.where(mask, 0.16 + 0.84 * norm, 0.0).astype(np.float32)
+        norm = np.where(sample_mask, 0.18 + 0.82 * norm, 0.0).astype(np.float32)
     else:
         norm = np.zeros_like(depth, dtype=np.float32)
 
+    # Propagate clean interior depth smoothly across rims and strip small gap ripples across slats/surfaces
+    sample_f = sample_mask.astype(np.float32)
     mask_f = mask.astype(np.float32)
-    norm_num = cv2.GaussianBlur(norm * mask_f, (5, 5), 0)
-    norm_den = np.maximum(cv2.GaussianBlur(mask_f, (5, 5), 0), 1e-5)
-    norm = (norm_num / norm_den) * mask_f
+    prop_num = cv2.GaussianBlur(norm * sample_f, (15, 15), 0)
+    prop_den = np.maximum(cv2.GaussianBlur(sample_f, (15, 15), 0), 1e-5)
+    norm_clean = (prop_num / prop_den) * mask_f
+
+    smooth_num = cv2.GaussianBlur(norm_clean * mask_f, (21, 21), 0)
+    smooth_den = np.maximum(cv2.GaussianBlur(mask_f, (21, 21), 0), 1e-5)
+    norm = (smooth_num / smooth_den) * mask_f
 
     # Save visual depth preview (Ink Navy background + Coral/Pearl intensity ramp)
     depth_u8 = np.clip(norm * 255.0, 0, 255).astype(np.uint8)

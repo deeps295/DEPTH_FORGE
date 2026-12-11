@@ -5,7 +5,7 @@ import { SAMPLE_SHOWCASE_ASSETS } from "../../data/sampleAssets";
 import { StatusBadge } from "../ui/StatusBadge";
 
 const MATERIAL_OPTIONS: { id: MaterialPreset; label: string }[] = [
-  { id: "studio", label: "Studio PBR" },
+  { id: "studio", label: "Original PBR" },
   { id: "clay", label: "Clay Matte" },
   { id: "metallic", label: "Brushed Metal" },
   { id: "coral", label: "Coral Accent" },

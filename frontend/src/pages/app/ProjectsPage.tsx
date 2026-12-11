@@ -20,6 +20,7 @@ import { MagneticButton } from "../../components/background/MotionPrimitives";
 import { useAuth } from "../../context/AuthContext";
 import {
   deleteProject,
+  downloadModelFile,
   duplicateProject,
   fetchProjects,
   resolveBackendUrl,
@@ -168,14 +169,17 @@ export const ProjectsPage: React.FC = () => {
           >
             <Copy className="w-3.5 h-3.5 text-coral" /> Duplicate
           </button>
-          <a
-            href={resolveBackendUrl(proj.glb_url)}
-            download
-            onClick={() => setOpenMenuId(null)}
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-pearl-200/70 dark:hover:bg-ink-800/70 text-ink dark:text-pearl"
+          <button
+            type="button"
+            onClick={() => {
+              setOpenMenuId(null);
+              const safeTitle = proj.title.replace(/[^a-z0-9_-]+/gi, "-").toLowerCase() || proj.id;
+              void downloadModelFile(`/api/download/${proj.id}?fmt=glb`, `${safeTitle}.glb`);
+            }}
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-pearl-200/70 dark:hover:bg-ink-800/70 text-ink dark:text-pearl text-left"
           >
             <Download className="w-3.5 h-3.5 text-coral" /> Download GLB
-          </a>
+          </button>
           <button
             type="button"
             onClick={() => {

@@ -34,11 +34,6 @@ export const PublicFooter: React.FC = () => {
                   Gallery
                 </Link>
               </li>
-              <li>
-                <Link to="/pricing" className="hover:text-coral transition-colors">
-                  Pricing
-                </Link>
-              </li>
             </ul>
           </div>
 
