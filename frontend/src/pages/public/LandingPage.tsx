@@ -27,8 +27,6 @@ import { HeroShowcaseScene } from "../../components/three/HeroShowcaseScene";
 import { InteractivePlayground } from "../../components/three/InteractivePlayground";
 import { ModelViewer3D } from "../../components/three/ModelViewer3D";
 import { GALLERY_CATEGORIES, SAMPLE_SHOWCASE_ASSETS } from "../../data/sampleAssets";
-import { fetchProjects, resolveBackendUrl } from "../../lib/api";
-import type { ProjectItem } from "../../types";
 
 const BENTO_FEATURES = [
   {
@@ -127,15 +125,8 @@ export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const prefersReducedMotion = useReducedMotion();
-  const [publicProjects, setPublicProjects] = useState<ProjectItem[]>([]);
   const [activeCategory, setActiveCategory] = useState<string>("All");
   const [showDemoModal, setShowDemoModal] = useState(false);
-
-  useEffect(() => {
-    fetchProjects(undefined, true)
-      .then((items) => setPublicProjects(items))
-      .catch(() => setPublicProjects([]));
-  }, []);
 
   useEffect(() => {
     if (location.hash === "#how-it-works") {
@@ -385,7 +376,7 @@ export const LandingPage: React.FC = () => {
               Showcase
             </p>
             <h2 className="text-3xl sm:text-4xl font-bold text-ink dark:text-pearl mt-1">
-              Explore sample assets & generated models.
+              Explore curated 3D sample assets.
             </h2>
           </div>
           <Link
@@ -415,31 +406,7 @@ export const LandingPage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {/* Actual User-Generated Public Outputs (if any exist in backend) */}
-          {publicProjects
-            .filter((p) => activeCategory === "All" || p.category === activeCategory)
-            .slice(0, 3)
-            .map((project) => (
-              <GlassCard key={project.id} className="p-4 flex flex-col gap-3">
-                <ModelViewer3D
-                  glbUrl={resolveBackendUrl(project.glb_url)}
-                  showGrid={false}
-                  autoRotate
-                  heightClass="h-56"
-                />
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-ink dark:text-pearl truncate">
-                    {project.title}
-                  </h3>
-                  <StatusBadge tone="coral">Generated Output</StatusBadge>
-                </div>
-                <p className="text-xs text-ink/65 dark:text-pearl/65">
-                  {project.vertex_count.toLocaleString()} vertices • {project.engine_used}
-                </p>
-              </GlassCard>
-            ))}
-
-          {/* Clearly labeled Built-in Sample Reference Assets */}
+          {/* Curated Realistic Sample Reference Assets */}
           {filteredSamples.map((sample) => (
             <GlassCard key={sample.id} className="p-4 flex flex-col gap-3">
               <ModelViewer3D

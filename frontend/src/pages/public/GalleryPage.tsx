@@ -1,31 +1,17 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { PublicLayout } from "../../components/layout/PublicLayout";
 import { GlassCard } from "../../components/ui/GlassCard";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { ModelViewer3D } from "../../components/three/ModelViewer3D";
 import { GALLERY_CATEGORIES, SAMPLE_SHOWCASE_ASSETS } from "../../data/sampleAssets";
-import { fetchProjects, resolveBackendUrl } from "../../lib/api";
-import type { ProjectItem } from "../../types";
 
 export const GalleryPage: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState("All");
-  const [publicProjects, setPublicProjects] = useState<ProjectItem[]>([]);
-
-  useEffect(() => {
-    fetchProjects(undefined, true)
-      .then(setPublicProjects)
-      .catch(() => setPublicProjects([]));
-  }, []);
 
   const visibleSamples =
     selectedCategory === "All"
       ? SAMPLE_SHOWCASE_ASSETS
       : SAMPLE_SHOWCASE_ASSETS.filter((s) => s.category === selectedCategory);
-
-  const visibleGenerated =
-    selectedCategory === "All"
-      ? publicProjects
-      : publicProjects.filter((p) => p.category === selectedCategory);
 
   return (
     <PublicLayout>
@@ -36,7 +22,7 @@ export const GalleryPage: React.FC = () => {
             Interactive 3D Gallery
           </h1>
           <p className="text-ink/70 dark:text-pearl/70">
-            Inspect both actual DepthForge reconstructions published by users and built-in sample reference models.
+            Explore curated interactive 3D showcase models across furniture, electronics, fashion, vehicles, and mechanical assemblies.
           </p>
         </div>
 
@@ -58,26 +44,6 @@ export const GalleryPage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {visibleGenerated.map((proj) => (
-            <GlassCard key={proj.id} className="p-4 space-y-3">
-              <ModelViewer3D
-                glbUrl={resolveBackendUrl(proj.glb_url)}
-                autoRotate
-                showGrid={false}
-                heightClass="h-60"
-              />
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-bold text-sm text-ink dark:text-pearl truncate">
-                  {proj.title}
-                </h3>
-                <StatusBadge tone="coral">Generated Output</StatusBadge>
-              </div>
-              <p className="text-xs text-ink/65 dark:text-pearl/65">
-                {proj.category} • {proj.vertex_count.toLocaleString()} vertices • {proj.face_count.toLocaleString()} faces
-              </p>
-            </GlassCard>
-          ))}
-
           {visibleSamples.map((sample) => (
             <GlassCard key={sample.id} className="p-4 space-y-3">
               <ModelViewer3D
