@@ -27,7 +27,6 @@ class EngineInfo(BaseModel):
     available: bool
     device: str
     notes: str
-    metrics: Optional[Dict[str, Any]] = None
 
 
 class HealthResponse(BaseModel):

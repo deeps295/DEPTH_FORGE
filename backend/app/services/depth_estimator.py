@@ -205,15 +205,15 @@ def estimate_depth(
     else:
         norm = np.zeros_like(depth, dtype=np.float32)
 
-    # Propagate clean interior depth smoothly across rims and strip small gap ripples across slats/surfaces
+    # Propagate clean interior depth across rims without over-smoothing sharp structural edges
     sample_f = sample_mask.astype(np.float32)
     mask_f = mask.astype(np.float32)
-    prop_num = cv2.GaussianBlur(norm * sample_f, (15, 15), 0)
-    prop_den = np.maximum(cv2.GaussianBlur(sample_f, (15, 15), 0), 1e-5)
+    prop_num = cv2.GaussianBlur(norm * sample_f, (9, 9), 0)
+    prop_den = np.maximum(cv2.GaussianBlur(sample_f, (9, 9), 0), 1e-5)
     norm_clean = (prop_num / prop_den) * mask_f
 
-    smooth_num = cv2.GaussianBlur(norm_clean * mask_f, (21, 21), 0)
-    smooth_den = np.maximum(cv2.GaussianBlur(mask_f, (21, 21), 0), 1e-5)
+    smooth_num = cv2.GaussianBlur(norm_clean * mask_f, (7, 7), 0)
+    smooth_den = np.maximum(cv2.GaussianBlur(mask_f, (7, 7), 0), 1e-5)
     norm = (smooth_num / smooth_den) * mask_f
 
     # Save visual depth preview (Ink Navy background + Coral/Pearl intensity ramp)

@@ -141,22 +141,34 @@ def build_3d_mesh_from_depth(
 
     xy_step = 2.0 / max(res - 1, 1)
     fg_depths = depth_grid[mask_grid]
-    d_min_val = float(fg_depths.min()) if fg_depths.size > 0 else 0.0
-    d_max_val = float(fg_depths.max()) if fg_depths.size > 0 else 1.0
+    depth_span = max(0.38, 1.18 * float(depth_scale))
+    d_centered = (depth_grid - 0.5) * depth_span
 
-    base_thickness = max(0.14, 0.34 * float(depth_scale))
-    max_dist_in = max(float(dist_in.max()), 1.0)
-    radial_norm = np.sqrt(np.clip(dist_in / max_dist_in, 0.0, 1.0))
-    thick_map = base_thickness * (0.62 + 0.85 * radial_norm)
+    # True local silhouette radius in world units: keeps thin legs cylindrical while inflating wide bodies cleanly
+    raw_radius = dist_in * xy_step * 0.92
+    max_body_half = 0.28 + 0.65 * float(depth_scale)
+    local_radius = np.clip(raw_radius, 0.042, max_body_half)
+    local_radius = np.where(mask_grid, local_radius, 0.042).astype(np.float32)
 
-    z_front = depth_grid * float(depth_scale) + 0.18 * base_thickness * radial_norm
-    z_back = z_front - thick_map
+    # Smooth transition between thin structures (legs, handles) and volumetric bodies (cars, sofas, fruits)
+    bulk_w = np.clip((dist_in * xy_step - 0.055) / 0.13, 0.0, 1.0).astype(np.float32) ** 1.15
+    rear_anchor = float(np.percentile(d_centered[mask_grid], 18)) if fg_depths.size > 0 else -0.15
+    rear_anchor = min(rear_anchor, -0.08 * depth_span)
+
+    z_front = d_centered + local_radius * (0.95 - 0.22 * bulk_w)
+    z_back_thin = d_centered - local_radius * 0.95
+    z_back_bulk = np.minimum(z_back_thin, rear_anchor - local_radius * 0.65)
+    z_back = (1.0 - bulk_w) * z_back_thin + bulk_w * z_back_bulk
+    z_back = cv2.GaussianBlur(z_back, (5, 5), 0)
+
     z_center = 0.5 * (z_front + z_back)
-    half_thick = 0.5 * thick_map
+    half_thick = np.maximum(0.036, 0.5 * (z_front - z_back))
 
-    z_min = float((d_min_val * float(depth_scale)) - (base_thickness * 1.55) - 0.06)
-    z_max = float((d_max_val * float(depth_scale)) + (0.20 * base_thickness) + 0.06)
-    nz = max(36, min(64, int(round((z_max - z_min) / max(xy_step, 1e-4))) + 6))
+    fg_z_min = float(np.min(z_back[mask_grid])) if fg_depths.size > 0 else -0.35
+    fg_z_max = float(np.max(z_front[mask_grid])) if fg_depths.size > 0 else 0.35
+    z_min = fg_z_min - 0.06
+    z_max = fg_z_max + 0.06
+    nz = max(48, min(96, int(round((z_max - z_min) / max(xy_step, 1e-4))) + 6))
     zs = np.linspace(z_min, z_max, nz, dtype=np.float32)
     vz_step = (z_max - z_min) / max(nz - 1, 1)
 

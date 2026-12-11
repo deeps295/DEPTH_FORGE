@@ -113,7 +113,6 @@ def _get_engines_list() -> List[EngineInfo]:
             available=bool(item["available"]),
             device=str(item["device"]),
             notes=str(item["notes"]),
-            metrics=item.get("metrics"),
         )
         for item in list_model_adapters()
     ]
@@ -123,11 +122,7 @@ def _get_engines_list() -> List[EngineInfo]:
 def health_check() -> ApiResponse[HealthResponse]:
     engines = _get_engines_list()
     preferred = next(
-        (
-            e
-            for e in engines
-            if e.id in {"triposr", "neural_gpu", "cloud_api", "depthforge_net"} and e.available
-        ),
+        (e for e in engines if e.id in {"triposr", "neural_gpu", "cloud_api"} and e.available),
         None,
     )
     gpu_available = any("cuda" in e.device.lower() or "gpu" in e.device.lower() for e in engines if e.available)
@@ -396,7 +391,7 @@ def _execute_reconstruction_job(
         requested_adapter = get_model_adapter(requested_engine)
         note: Optional[str] = None
 
-        if requested_engine in {"triposr", "neural_gpu", "cloud_api", "depthforge_net"}:
+        if requested_engine in {"triposr", "neural_gpu", "cloud_api"}:
             eng_status = requested_adapter.status()
             if not eng_status["available"]:
                 raise HTTPException(status_code=422, detail=eng_status["notes"])
@@ -404,34 +399,32 @@ def _execute_reconstruction_job(
         # Select highest-fidelity available engine when engine=auto
         chosen_adapter = None
         if requested_engine == "auto":
-            for candidate_id in ("triposr", "neural_gpu", "cloud_api", "depthforge_net"):
+            for candidate_id in ("triposr", "neural_gpu", "cloud_api"):
                 cand = get_model_adapter(candidate_id)
                 if cand.status()["available"]:
                     chosen_adapter = cand
                     break
-        elif requested_engine in {"triposr", "neural_gpu", "cloud_api", "depthforge_net"}:
+        elif requested_engine in {"triposr", "neural_gpu", "cloud_api"}:
             chosen_adapter = requested_adapter
 
         workspace_store.update_job(job_id, status="processing", progress_stage="reconstructing_3d")
-        recon_options = {
-            "model_id": settings.triposr_model_id,
-            "grid_resolution": grid_resolution,
-            "depth_scale": max(0.15, min(0.85, float(depth_scale))),
-            "smooth_iterations": max(0, min(10, int(smooth_iterations))),
-            "preserve_colors": preserve_colors,
-        }
         if chosen_adapter is not None:
             mesh_res = chosen_adapter.reconstruct(
                 prep,
                 job_dir,
-                recon_options,
+                {"model_id": settings.triposr_model_id},
             )
         else:
             depth_adapter = get_model_adapter("depth_mesh")
             mesh_res = depth_adapter.reconstruct(
                 prep,
                 job_dir,
-                recon_options,
+                {
+                    "grid_resolution": grid_resolution,
+                    "depth_scale": max(0.15, min(0.85, float(depth_scale))),
+                    "smooth_iterations": max(0, min(10, int(smooth_iterations))),
+                    "preserve_colors": preserve_colors,
+                },
             )
     except HTTPException as http_exc:
         duration_ms = int((time.perf_counter() - start_ms) * 1000)
