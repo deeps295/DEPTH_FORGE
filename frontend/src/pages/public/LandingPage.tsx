@@ -159,11 +159,6 @@ export const LandingPage: React.FC = () => {
             transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
             className="lg:col-span-5 space-y-6"
           >
-            <StatusBadge tone="coral">
-              <Sparkles className="w-3.5 h-3.5" />
-              AI-POWERED CREATIVE PLATFORM
-            </StatusBadge>
-
             <h1 className="text-4xl sm:text-5xl lg:text-[3.15rem] font-extrabold tracking-tight text-ink dark:text-pearl leading-[1.06]">
               Turn Images Into{" "}
               <span className="text-coral block sm:inline">New Dimensions.</span>

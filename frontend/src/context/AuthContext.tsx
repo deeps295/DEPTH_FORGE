@@ -19,7 +19,6 @@ interface AuthContextValue {
   isSupabaseReady: boolean;
   login: (email: string, password: string) => Promise<void>;
   signup: (fullName: string, email: string, password: string) => Promise<{ needsVerification: boolean }>;
-  loginWithGoogle: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<string>;
   updateProfile: (updates: { fullName?: string; avatarUrl?: string }) => Promise<void>;
   logout: () => Promise<void>;
@@ -283,17 +282,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { needsVerification: false };
   }, []);
 
-  const loginWithGoogle = useCallback(async () => {
-    if (!isSupabaseConfigured || !supabase) {
-      throw new Error("Google OAuth requires Supabase credentials (VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY).");
-    }
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: `${window.location.origin}/app` },
-    });
-    if (error) throw new Error(error.message);
-  }, []);
-
   const requestPasswordReset = useCallback(async (email: string) => {
     const cleanEmail = email.trim().toLowerCase();
     if (isSupabaseConfigured && supabase) {
@@ -361,7 +349,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isSupabaseReady: isSupabaseConfigured,
         login,
         signup,
-        loginWithGoogle,
         requestPasswordReset,
         updateProfile,
         logout,

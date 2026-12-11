@@ -7,7 +7,7 @@ import { MagneticButton } from "../../components/background/MotionPrimitives";
 import { useAuth } from "../../context/AuthContext";
 
 export const LoginPage: React.FC = () => {
-  const { user, login, loginWithGoogle, isSupabaseReady } = useAuth();
+  const { user, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = (location.state as { from?: string } | null)?.from || "/app";
@@ -39,15 +39,6 @@ export const LoginPage: React.FC = () => {
       setError(err instanceof Error ? err.message : "Unable to sign in.");
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleGoogle = async () => {
-    setError(null);
-    try {
-      await loginWithGoogle();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Google sign-in unavailable.");
     }
   };
 
@@ -136,16 +127,6 @@ export const LoginPage: React.FC = () => {
               {!submitting && <ArrowRight className="w-4 h-4" />}
             </MagneticButton>
           </form>
-
-          {isSupabaseReady && (
-            <button
-              type="button"
-              onClick={handleGoogle}
-              className="w-full py-2.5 px-4 rounded-full border border-ink/15 dark:border-pearl/15 text-xs font-semibold text-ink dark:text-pearl hover:border-coral transition-colors"
-            >
-              Continue with Google
-            </button>
-          )}
 
           <p className="text-center text-xs text-ink/65 dark:text-pearl/65">
             New to DepthForge?{" "}
