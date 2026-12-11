@@ -433,8 +433,8 @@ export const LandingPage: React.FC = () => {
             to="/gallery"
             className="glass-panel px-5 py-2.5 rounded-full text-xs font-semibold text-ink dark:text-pearl hover:text-coral inline-flex items-center gap-1.5 transition-colors"
           >
-            View all {filteredSamples.length}{" "}
-            {activeCategory === "All" ? "" : `${activeCategory} `}
+            Explore{" "}
+            {activeCategory === "All" ? "all 3D" : `all ${activeCategory}`}{" "}
             models in Gallery <ArrowRight className="w-3.5 h-3.5 text-coral" />
           </Link>
         </div>

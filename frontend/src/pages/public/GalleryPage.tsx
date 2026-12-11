@@ -13,14 +13,6 @@ export const GalleryPage: React.FC = () => {
   const [search, setSearch] = useState("");
   const [previewSample, setPreviewSample] = useState<SampleAsset | null>(null);
 
-  const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = { All: SAMPLE_SHOWCASE_ASSETS.length };
-    for (const s of SAMPLE_SHOWCASE_ASSETS) {
-      counts[s.category] = (counts[s.category] || 0) + 1;
-    }
-    return counts;
-  }, []);
-
   const visibleSamples = useMemo(() => {
     const q = search.trim().toLowerCase();
     return SAMPLE_SHOWCASE_ASSETS.filter((s) => {
@@ -39,9 +31,7 @@ export const GalleryPage: React.FC = () => {
       <section className="max-w-6xl mx-auto px-4 sm:px-6 py-14">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
           <div className="max-w-2xl space-y-3">
-            <StatusBadge tone="coral">
-              {SAMPLE_SHOWCASE_ASSETS.length} Curated 3D Models
-            </StatusBadge>
+            <StatusBadge tone="coral">Curated 3D Showcase</StatusBadge>
             <h1 className="text-4xl font-extrabold text-ink dark:text-pearl">
               Interactive 3D Gallery
             </h1>
@@ -74,7 +64,7 @@ export const GalleryPage: React.FC = () => {
                   : "glass-panel text-ink/75 dark:text-pearl/75 hover:text-coral"
               }`}
             >
-              {cat} ({categoryCounts[cat] ?? 0})
+              {cat}
             </button>
           ))}
         </div>

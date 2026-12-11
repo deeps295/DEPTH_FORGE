@@ -138,7 +138,7 @@ export const AppGalleryPage: React.FC = () => {
         {/* Licensed Sample Reference Assets */}
         <div className="space-y-3">
           <h2 className="text-xs font-bold uppercase tracking-wider text-ink/65 dark:text-pearl/65">
-            Sample Models ({filteredSamples.length})
+            Sample Models
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredSamples.map((sample) => (
