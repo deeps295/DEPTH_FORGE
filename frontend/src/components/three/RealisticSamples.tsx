@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import * as THREE from "three";
 import { getRealisticTextures } from "./sampleMaterials";
+import { buildCatalogModel } from "./builders";
 import type { SampleAsset } from "../../types";
 
 export type SampleMaterialMode = "studio" | "clay" | "metallic" | "coral";
@@ -240,8 +241,8 @@ export const RealisticCameraModel: React.FC<SampleProps> = ({ mode, wireframe })
         <meshStandardMaterial {...rubberGrip} />
       </mesh>
       {/* Optical ring trim */}
-      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0.06, -0.02, 0.81]}>
-        <torusGeometry args={[0.445, 0.016, 12, 40]} />
+      <mesh position={[0.06, -0.02, 0.78]}>
+        <torusGeometry args={[0.455, 0.016, 12, 48]} />
         <meshStandardMaterial {...redRing} />
       </mesh>
       {/* Inner recessed matte barrel bezel */}
@@ -441,12 +442,12 @@ export const RealisticSneakerModel: React.FC<SampleProps> = ({ mode, wireframe }
     mode,
     wireframe,
     {
-      color: "#F8FAFC",
-      roughness: 0.72,
+      color: "#EAEFF5",
+      roughness: 0.74,
       metalness: 0.03,
       map: tex.knitColor,
       bumpMap: tex.knitBump,
-      bumpScale: 0.014,
+      bumpScale: 0.02,
     },
     "main"
   );
@@ -455,35 +456,35 @@ export const RealisticSneakerModel: React.FC<SampleProps> = ({ mode, wireframe }
     wireframe,
     {
       color: "#FFFFFF",
-      roughness: 0.42,
+      roughness: 0.44,
       metalness: 0.04,
       bumpMap: tex.leatherBump,
-      bumpScale: 0.008,
+      bumpScale: 0.01,
     },
     "secondary"
   );
   const crispMidsole = makeMat(
     mode,
     wireframe,
-    { color: "#F6F7F9", roughness: 0.48, metalness: 0.02 },
+    { color: "#F1F5F9", roughness: 0.52, metalness: 0.02 },
     "secondary"
   );
   const rubberSole = makeMat(
     mode,
     wireframe,
-    { color: "#D6CEC0", roughness: 0.84, metalness: 0.02 },
+    { color: "#BA986B", roughness: 0.85, metalness: 0.02 },
     "accent"
   );
   const quarterSilver = makeMat(
     mode,
     wireframe,
-    { color: "#E2E8F0", roughness: 0.38, metalness: 0.12 },
+    { color: "#CBD5E1", roughness: 0.4, metalness: 0.14 },
     "accent"
   );
   const sockLiner = makeMat(
     mode,
     wireframe,
-    { color: "#475569", roughness: 0.85, metalness: 0.02 },
+    { color: "#334155", roughness: 0.85, metalness: 0.02 },
     "main"
   );
   const chromeMetal = makeMat(
@@ -950,54 +951,10 @@ export const RealisticSampleDispatch: React.FC<{
     );
   }
 
-  // "prototype" / precision mechanical rotor
-  const steel = makeMat(
-    mode,
-    wireframe,
-    { color: "#9BA4B0", roughness: 0.24, metalness: 0.88 },
-    "main"
-  );
-  const anodizedSlate = makeMat(
-    mode,
-    wireframe,
-    { color: "#3B4252", roughness: 0.4, metalness: 0.58 },
-    "secondary"
-  );
-  const copperBearing = makeMat(
-    mode,
-    wireframe,
-    { color: "#B87333", roughness: 0.28, metalness: 0.86 },
-    "accent"
+  const builtGroup = useMemo(
+    () => buildCatalogModel(shape, mode, wireframe),
+    [shape, mode, wireframe]
   );
 
-  return (
-    <group>
-      <mesh castShadow rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.72, 0.2, 24, 48]} />
-        <meshStandardMaterial {...anodizedSlate} />
-      </mesh>
-      <mesh castShadow rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.42, 0.42, 0.52, 36]} />
-        <meshStandardMaterial {...steel} />
-      </mesh>
-      <mesh castShadow rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.42, 0.06, 16, 36]} />
-        <meshStandardMaterial {...copperBearing} />
-      </mesh>
-      {[0, 1, 2, 3, 4, 5].map((i) => {
-        const angle = (i * Math.PI) / 3;
-        return (
-          <mesh
-            key={i}
-            castShadow
-            position={[Math.cos(angle) * 0.55, Math.sin(angle) * 0.55, 0]}
-            rotation={[0, 0, angle + 0.35]}
-          >
-            <boxGeometry args={[0.32, 0.04, 0.28]} />
-            <meshStandardMaterial {...steel} />
-          </mesh>
-        );
-      })}
-    </group>
-  );
+  return <primitive object={builtGroup} />;
 };

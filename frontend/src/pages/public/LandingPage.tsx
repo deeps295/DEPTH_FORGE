@@ -25,7 +25,7 @@ import { GlassCard } from "../../components/ui/GlassCard";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { HeroShowcaseScene } from "../../components/three/HeroShowcaseScene";
 import { InteractivePlayground } from "../../components/three/InteractivePlayground";
-import { ModelViewer3D } from "../../components/three/ModelViewer3D";
+import { SampleCardPreview } from "../../components/three/SampleCardPreview";
 import { GALLERY_CATEGORIES, SAMPLE_SHOWCASE_ASSETS } from "../../data/sampleAssets";
 
 const BENTO_FEATURES = [
@@ -406,26 +406,37 @@ export const LandingPage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {/* Curated Realistic Sample Reference Assets */}
-          {filteredSamples.map((sample) => (
+          {/* Curated Realistic Sample Reference Assets (preview slice on landing, full 160+ in Gallery) */}
+          {filteredSamples.slice(0, 6).map((sample) => (
             <GlassCard key={sample.id} className="p-4 flex flex-col gap-3">
-              <ModelViewer3D
-                sampleShape={sample.presetShape}
-                showGrid={false}
-                autoRotate
+              <SampleCardPreview
+                shape={sample.presetShape}
+                title={sample.title}
                 heightClass="h-56"
+                onInspect3D={() => navigate("/gallery")}
               />
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-ink dark:text-pearl truncate">
                   {sample.title}
                 </h3>
-                <StatusBadge tone="neutral">Sample Asset</StatusBadge>
+                <StatusBadge tone="neutral">{sample.category}</StatusBadge>
               </div>
               <p className="text-xs text-ink/65 dark:text-pearl/65 line-clamp-2">
                 {sample.category} — {sample.description}
               </p>
             </GlassCard>
           ))}
+        </div>
+
+        <div className="mt-6 flex justify-center">
+          <Link
+            to="/gallery"
+            className="glass-panel px-5 py-2.5 rounded-full text-xs font-semibold text-ink dark:text-pearl hover:text-coral inline-flex items-center gap-1.5 transition-colors"
+          >
+            View all {filteredSamples.length}{" "}
+            {activeCategory === "All" ? "" : `${activeCategory} `}
+            models in Gallery <ArrowRight className="w-3.5 h-3.5 text-coral" />
+          </Link>
         </div>
       </section>
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SAMPLE_SHOWCASE_ASSETS } from "./data/sampleAssets";
+import { GALLERY_CATEGORIES, SAMPLE_SHOWCASE_ASSETS } from "./data/sampleAssets";
+import { buildCatalogModel } from "./components/three/builders";
 import { PUBLIC_NAV_LINKS, APP_NAV_LINKS } from "./config/navigation";
 import {
   buildQuantizedColorHistogram,
@@ -8,11 +9,28 @@ import {
 import { DEFAULT_PREFERENCES } from "./lib/preferences";
 
 describe("DepthForge Configuration & Assets", () => {
-  it("contains only DepthForge branding and valid sample assets", () => {
-    expect(SAMPLE_SHOWCASE_ASSETS.length).toBeGreaterThanOrEqual(7);
+  it("contains only DepthForge branding and >= 20 unique 3D sample assets per category", () => {
+    const categories = GALLERY_CATEGORIES.filter((c) => c !== "All");
+    expect(SAMPLE_SHOWCASE_ASSETS.length).toBeGreaterThanOrEqual(160);
+
+    const seenIds = new Set<string>();
+    const seenShapes = new Set<string>();
+
+    for (const cat of categories) {
+      const inCategory = SAMPLE_SHOWCASE_ASSETS.filter((a) => a.category === cat);
+      expect(inCategory.length).toBeGreaterThanOrEqual(20);
+    }
+
     for (const asset of SAMPLE_SHOWCASE_ASSETS) {
       expect(asset.assetType).toBe("sample_procedural");
       expect(asset.title.toLowerCase()).not.toContain("transform2shape");
+      expect(seenIds.has(asset.id)).toBe(false);
+      expect(seenShapes.has(asset.presetShape)).toBe(false);
+      seenIds.add(asset.id);
+      seenShapes.add(asset.presetShape);
+
+      const built = buildCatalogModel(asset.presetShape, "studio", false);
+      expect(built.children.length).toBeGreaterThan(0);
     }
   });
 

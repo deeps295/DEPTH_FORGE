@@ -4,6 +4,7 @@ import { AppLayout } from "../../components/layout/AppLayout";
 import { GlassCard } from "../../components/ui/GlassCard";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { ModelViewer } from "../../components/three/ModelViewer3D";
+import { SampleCardPreview } from "../../components/three/SampleCardPreview";
 import { GALLERY_CATEGORIES, SAMPLE_SHOWCASE_ASSETS } from "../../data/sampleAssets";
 import { downloadModelFile, fetchProjects, resolveBackendUrl } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
@@ -142,11 +143,11 @@ export const AppGalleryPage: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredSamples.map((sample) => (
               <GlassCard key={sample.id} className="p-4 space-y-3">
-                <ModelViewer
-                  sampleShape={sample.presetShape}
-                  autoRotate
-                  showGrid={false}
+                <SampleCardPreview
+                  shape={sample.presetShape}
+                  title={sample.title}
                   heightClass="h-56"
+                  onInspect3D={() => setPreviewItem({ kind: "sample", sample })}
                 />
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-ink dark:text-pearl truncate">

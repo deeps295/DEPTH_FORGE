@@ -152,7 +152,7 @@ export interface SampleAsset {
     | "Others";
   assetType: "sample_procedural" | "generated_output";
   description: string;
-  presetShape: "camera" | "sneaker" | "chair" | "drone" | "prototype" | "sculpture" | "lamp";
+  presetShape: string;
   primaryColor: string;
   accentColor: string;
 }
