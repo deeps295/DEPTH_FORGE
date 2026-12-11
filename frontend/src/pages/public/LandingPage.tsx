@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowDown,
@@ -125,6 +125,7 @@ const HOW_IT_WORKS_STEPS = [
 
 export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const prefersReducedMotion = useReducedMotion();
   const [publicProjects, setPublicProjects] = useState<ProjectItem[]>([]);
   const [activeCategory, setActiveCategory] = useState<string>("All");
@@ -135,6 +136,18 @@ export const LandingPage: React.FC = () => {
       .then((items) => setPublicProjects(items))
       .catch(() => setPublicProjects([]));
   }, []);
+
+  useEffect(() => {
+    if (location.hash === "#how-it-works") {
+      const timer = window.setTimeout(() => {
+        document.getElementById("how-it-works")?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      }, 60);
+      return () => window.clearTimeout(timer);
+    }
+  }, [location.hash]);
 
   const categories = GALLERY_CATEGORIES;
 
@@ -324,7 +337,7 @@ export const LandingPage: React.FC = () => {
       </section>
 
       {/* 7.5 HOW IT WORKS */}
-      <section id="how-it-works" className="max-w-6xl mx-auto px-4 sm:px-6 py-16">
+      <section id="how-it-works" className="max-w-6xl mx-auto px-4 sm:px-6 py-16 scroll-mt-24">
         <RevealOnScroll className="text-center max-w-2xl mx-auto mb-12">
           <p className="text-xs font-semibold uppercase tracking-wider text-coral">
             How It Works

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Menu, Moon, Sun, X, ArrowRight } from "lucide-react";
@@ -11,27 +11,77 @@ import { MagneticButton } from "../background/MotionPrimitives";
 export const PublicNavbar: React.FC = () => {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [activeHash, setActiveHash] = useState<string>("");
+  const suppressSpyUntilRef = useRef<number>(0);
   const { resolvedTheme, toggleTheme } = useTheme();
   const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 28);
+    if (location.pathname !== "/") {
+      setActiveHash("");
+    } else if (location.hash.startsWith("#")) {
+      setActiveHash(location.hash);
+    } else {
+      setActiveHash("");
+    }
+  }, [location.pathname, location.hash]);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setScrolled(window.scrollY > 28);
+      if (location.pathname === "/" && Date.now() > suppressSpyUntilRef.current) {
+        const platformSection = document.getElementById("how-it-works");
+        if (platformSection) {
+          const rect = platformSection.getBoundingClientRect();
+          if (rect.top <= 240 && rect.bottom >= 140) {
+            setActiveHash("#how-it-works");
+          } else {
+            setActiveHash("");
+          }
+        }
+      }
+    };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+  }, [location.pathname]);
 
   useEffect(() => {
     setMobileOpen(false);
   }, [location.pathname, location.hash]);
 
-  const handleLinkClick = (to: string, e: React.MouseEvent) => {
+  const isNavItemActive = (to: string): boolean => {
+    if (to === "/") {
+      return location.pathname === "/" && activeHash === "";
+    }
     if (to.startsWith("/#")) {
+      return location.pathname === "/" && activeHash === to.slice(1);
+    }
+    return location.pathname === to;
+  };
+
+  const handleLinkClick = (to: string, e: React.MouseEvent) => {
+    if (to === "/" && location.pathname === "/") {
+      e.preventDefault();
+      suppressSpyUntilRef.current = Date.now() + 800;
+      setActiveHash("");
+      navigate("/", { replace: true });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    if (to.startsWith("/#")) {
+      const hash = to.slice(1);
       const id = to.slice(2);
+      suppressSpyUntilRef.current = Date.now() + 800;
+      setActiveHash(hash);
       if (location.pathname === "/") {
         e.preventDefault();
-        document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+        navigate(to, { replace: true });
+        document.getElementById(id)?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
       }
     }
   };
@@ -53,10 +103,7 @@ export const PublicNavbar: React.FC = () => {
           {/* Desktop Navigation */}
           <nav className="hidden lg:flex items-center gap-1" aria-label="Primary Navigation">
             {PUBLIC_NAV_LINKS.map((item) => {
-              const isHash = item.to.startsWith("/#");
-              const isActive = isHash
-                ? location.pathname === "/" && location.hash === item.to.slice(1)
-                : location.pathname === item.to;
+              const isActive = isNavItemActive(item.to);
 
               return (
                 <NavLink
@@ -127,20 +174,23 @@ export const PublicNavbar: React.FC = () => {
             className="lg:hidden mx-auto max-w-md mt-3 pointer-events-auto glass-card rounded-[24px] p-4 shadow-glass"
           >
             <nav className="flex flex-col gap-1">
-              {PUBLIC_NAV_LINKS.map((item) => (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  onClick={(e) => handleLinkClick(item.to, e)}
-                  className={`px-4 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
-                    location.pathname === item.to
-                      ? "bg-coral text-pearl"
-                      : "text-ink/80 dark:text-pearl/80 hover:bg-pearl-200/70 dark:hover:bg-ink-800/70"
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              ))}
+              {PUBLIC_NAV_LINKS.map((item) => {
+                const isActive = isNavItemActive(item.to);
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    onClick={(e) => handleLinkClick(item.to, e)}
+                    className={`px-4 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
+                      isActive
+                        ? "bg-coral text-pearl"
+                        : "text-ink/80 dark:text-pearl/80 hover:bg-pearl-200/70 dark:hover:bg-ink-800/70"
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
             </nav>
             <div className="mt-3 pt-3 border-t border-ink/10 dark:border-pearl/10 flex gap-2">
               {user ? (
