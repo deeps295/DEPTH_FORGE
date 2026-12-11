@@ -12,6 +12,7 @@ export interface EngineInfo {
   available: boolean;
   device: string;
   notes: string;
+  metrics?: Record<string, unknown> | null;
 }
 
 export interface BackendHealth {

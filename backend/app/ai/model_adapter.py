@@ -16,6 +16,8 @@ import trimesh
 
 from app.ai.inference import run_triposr_inference
 from app.ai.model_loader import inspect_triposr_environment
+from app.ai.trained_inference import run_trained_depthforge_inference
+from app.ai.trained_net import inspect_depthforge_net_status
 from app.config import settings
 from app.services.depth_estimator import estimate_depth, neural_depth_available
 from app.services.mesh_builder import build_3d_mesh_from_depth
@@ -361,6 +363,22 @@ class Cloud3DAPIAdapter(ImageTo3DModelAdapter):
         )
 
 
+class TrainedDepthForgeAdapter(ImageTo3DModelAdapter):
+    engine_id = "depthforge_net"
+    display_name = "DepthForge-3D Net (Trained Neural Model)"
+
+    def status(self) -> Dict[str, Any]:
+        return inspect_depthforge_net_status()
+
+    def reconstruct(
+        self,
+        prep: Dict[str, Any],
+        output_dir: Path,
+        options: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        return run_trained_depthforge_inference(prep=prep, output_dir=output_dir, options=options)
+
+
 class DepthToMeshAdapter(ImageTo3DModelAdapter):
     engine_id = "depth_mesh"
     display_name = "DepthForge Depth-to-Mesh Engine"
@@ -418,6 +436,7 @@ _ADAPTERS: Dict[str, ImageTo3DModelAdapter] = {
     "triposr": TripoSRModelAdapter(),
     "neural_gpu": RemoteNeuralGPUAdapter(),
     "cloud_api": Cloud3DAPIAdapter(),
+    "depthforge_net": TrainedDepthForgeAdapter(),
     "depth_mesh": DepthToMeshAdapter(),
 }
 

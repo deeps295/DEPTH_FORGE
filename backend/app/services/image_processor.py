@@ -128,11 +128,15 @@ def _segment_with_opencv(rgb: np.ndarray) -> Tuple[np.ndarray, str]:
     # Adaptive threshold based on border variance
     border_lab = cv2.cvtColor(border_pixels.reshape(1, -1, 3).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)[0]
     border_spread = float(np.percentile(np.linalg.norm(border_lab - bg_lab, axis=1), 88))
+    chroma_dist = np.linalg.norm(lab_img[:, :, 1:] - bg_lab[1:], axis=2)
+    l_diff = bg_lab[0] - lab_img[:, :, 0]
+    soft_shadow = (chroma_dist < 6.0) & (l_diff > 0.0) & (l_diff < 34.0) & (color_dist < 34.0)
     thresh = max(14.0, border_spread * 1.35)
 
     gc_mask = np.full((h, w), cv2.GC_PR_BGD, dtype=np.uint8)
     gc_mask[color_dist > thresh] = cv2.GC_PR_FGD
     gc_mask[color_dist > thresh * 1.85] = cv2.GC_FGD
+    gc_mask[soft_shadow] = cv2.GC_PR_BGD
 
     # Keep outer corners & extreme margins strongly biased toward background
     pad = max(2, min(h, w) // 48)
